@@ -778,6 +778,7 @@ a:hover {
     margin: 0 !important;
     padding: 0 !important;
     background: #FFFFFF !important;
+    overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -794,10 +795,41 @@ a:hover {
     padding-right: 0 !important;
     box-sizing: border-box !important;
   }
-  #print-schedule-section table {
+  #print-schedule-section > table {
     page-break-inside: auto;
     break-inside: auto;
     width: 100% !important;
+    /* Fixed layout keeps the table inside the printable width even when the
+       page is printed at >100% zoom or with enlarged fonts — auto layout lets
+       intrinsic column widths overflow the page and get clipped. */
+    table-layout: fixed !important;
+  }
+  #print-schedule-section > table > thead > tr > th:nth-child(1) { width: 14% !important; }
+  #print-schedule-section > table > thead > tr > th:nth-child(2) { width: 19% !important; }
+  #print-schedule-section > table > thead > tr > th:nth-child(3) { width: 12% !important; }
+  #print-schedule-section > table > thead > tr > th:nth-child(4) { width: 24% !important; }
+  #print-schedule-section > table > thead > tr > th:nth-child(5) { width: 31% !important; }
+  #print-schedule-section > table > tbody > tr > td {
+    white-space: normal !important;
+    overflow-wrap: break-word !important;
+  }
+  #print-schedule-section > table > tbody > tr > td span {
+    white-space: normal !important;
+    max-width: 100% !important;
+    overflow-wrap: anywhere !important;
+  }
+  /* Category pills: slightly smaller so the widest pill fits the column on one line */
+  #print-schedule-section > table > tbody > tr > td > div > span {
+    font-size: 0.66rem !important;
+    padding: 3px 8px !important;
+  }
+  #print-schedule-section .rich-description img,
+  #print-schedule-section .rich-description pre,
+  #print-schedule-section .rich-description table {
+    max-width: 100% !important;
+  }
+  #print-schedule-section .rich-description pre {
+    white-space: pre-wrap !important;
   }
   #print-schedule-section thead {
     display: table-header-group !important;
