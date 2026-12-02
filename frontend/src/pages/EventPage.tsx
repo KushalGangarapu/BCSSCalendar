@@ -5,17 +5,24 @@ import { format } from 'date-fns';
 import { Helmet } from 'react-helmet-async';
 import { generateGoogleCalendarUrl, getAppleCalendarUrl } from '../utils/calendarExport';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { useAppData } from '../context/DataContext';
+import { useAppData } from '../hooks/useAppData';
+import type { EventItem } from '../context/DataContext';
+import { isSameRecurringSeries } from '../utils/recurringUtils';
 import { formatEventTime, getTagPillColor, toSchoolTime } from '../utils/timeUtils';
 import { RichDescription } from '../components/common/RichDescription';
+
+interface EventDetail extends EventItem {
+    recurrenceEndDate?: string | Date | null;
+    error?: string;
+}
 
 export const EventPage = () => {
     const params = useParams();
     const navigate = useNavigate();
     const { events, categories: appCategories, loading: appLoading } = useAppData();
 
-    const contextEvent = events.find(e => e.id === params.id);
-    const [event, setEvent] = useState<any>(contextEvent || null);
+    const contextEvent = events.find(e => e.id === params.id) as EventDetail | undefined;
+    const [event, setEvent] = useState<EventDetail | null>(contextEvent || null);
     usePageTitle(event?.title ? event.title : 'Event Details');
     const [categories, setCategories] = useState<{ name: string, color: string }[]>(appCategories || []);
     const [loading, setLoading] = useState(!contextEvent && appLoading);
@@ -58,8 +65,8 @@ export const EventPage = () => {
 
     const recurrenceEndDate = event?.recurrenceEndDate || (() => {
         if (!event?.recurring || !Array.isArray(events)) return null;
-        const series = events
-            .filter(e => e.title?.trim().toLowerCase() === event.title?.trim().toLowerCase() && (e.clubId || null) === (event.clubId || null) && e.recurring)
+        const series = (events as EventDetail[])
+            .filter(e => isSameRecurringSeries(e, event))
             .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         const lastInSeries = series[series.length - 1];
         return lastInSeries ? (lastInSeries.endDate || lastInSeries.date) : null;
@@ -153,7 +160,7 @@ export const EventPage = () => {
                             {event.club && (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-secondary)' }}>
                                     <Tag size={20} style={{ color: 'var(--bcss-red)' }} />
-                                    <span style={{ fontWeight: 600 }}>Hosted by: <button onClick={() => navigate(`/clubs/${event.club.id}`)} style={{ background: 'none', border: 'none', color: 'var(--bcss-red)', cursor: 'pointer', padding: 0, fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)' }}>{event.club.name}</button></span>
+                                    <span style={{ fontWeight: 600 }}>Hosted by: <button onClick={() => navigate(`/clubs/${event.club?.id}`)} style={{ background: 'none', border: 'none', color: 'var(--bcss-red)', cursor: 'pointer', padding: 0, fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)' }}>{event.club.name}</button></span>
                                 </div>
                             )}
                         </div>

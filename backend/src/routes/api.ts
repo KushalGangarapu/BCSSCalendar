@@ -1,7 +1,7 @@
 import express from 'express';
 import { login, logout, verifySession } from '../controllers/authController';
 import { getEvents, createEvent, deleteEvent, getEventById, updateEvent, getEventIcs } from '../controllers/eventsController';
-import { getClubs, createClub, updateClub, deleteClub, getCategories, deleteCategory, updateCategoryColor, getMetrics, incrementVisits, incrementSignups, getClubById, getDashboardData, getBootstrapData, toggleClubFeatured } from '../controllers/contentController';
+import { getClubs, createClub, updateClub, deleteClub, getCategories, deleteCategory, updateCategoryColor, getMetrics, incrementVisits, getClubById, getDashboardData, getBootstrapData, toggleClubFeatured } from '../controllers/contentController';
 import { requireAuth } from '../middleware/authMiddleware';
 import { trackDevice, loginRateLimiter } from '../middleware/rateLimiter';
 
@@ -26,7 +26,6 @@ router.get('/events/:id', getEventById);
 router.get('/events/:id/ics', getEventIcs);
 router.get('/metrics', getMetrics);
 router.post('/metrics/visit', incrementVisits);
-router.post('/metrics/signup', incrementSignups);
 
 // Protected Admin routes
 router.post('/events', requireAuth, createEvent);

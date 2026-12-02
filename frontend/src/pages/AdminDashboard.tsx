@@ -1,33 +1,29 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PlusCircle, Calendar as CalIcon, LogOut, Trash2, Edit3, X, Users, Tag, ImagePlus, Loader2, Star, AlertTriangle } from 'lucide-react';
-import { useToast } from '../components/Toast';
+import { PlusCircle, Calendar as CalIcon, LogOut, Trash2, Edit3, X, Users, Tag, ImagePlus, Loader2, Star, AlertTriangle, Search, Copy } from 'lucide-react';
+import { useToast } from '../hooks/useToast';
 import { Helmet } from 'react-helmet-async';
 import getCroppedImg from '../utils/cropImage';
 import { ImageCropModal } from '../components/common/ImageCropModal';
-import { invalidateCache } from '../utils/apiCache';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { useAppData } from '../context/DataContext';
-import type { ClubItem } from '../context/DataContext';
-import { filterRecurringEvents } from '../utils/recurringUtils';
+import { useIsMobile } from '../hooks/useIsMobile';
+import { useAppData } from '../hooks/useAppData';
+import type { ClubItem, EventItem } from '../context/DataContext';
+import { filterRecurringEvents, isSameRecurringSeries } from '../utils/recurringUtils';
+import { normalizeSocialUrl } from '../utils/linkUtils';
 import { DescriptionEditor } from '../components/common/DescriptionEditor';
+import { TimeInput } from '../components/common/TimeInput';
 import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, formatEventTime, getTagPillColor, toSchoolTime, fromSchoolTime, isUnrecognizedTimeZone, isAllDayEvent, endOfSchoolDay } from '../utils/timeUtils';
+import { isValidHHmm, addMinutesToTime, DURATION_OPTIONS } from '../utils/timeInputUtils';
+import { rankAndFilter } from '../utils/searchUtils';
+import { format } from 'date-fns';
 
 type Club = ClubItem;
 
 type Tab = 'events' | 'clubs';
+type EventTimeFilter = 'upcoming' | 'past' | 'all';
 
 type ScheduleMode = 'timed' | 'allDay' | 'observance' | 'holiday';
-
-const useIsMobile = () => {
-    const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
-    useEffect(() => {
-        const handler = () => setIsMobile(window.innerWidth <= 768);
-        window.addEventListener('resize', handler);
-        return () => window.removeEventListener('resize', handler);
-    }, []);
-    return isMobile;
-};
 
 export const AdminDashboard = () => {
     usePageTitle('Admin Dashboard');
@@ -42,14 +38,20 @@ export const AdminDashboard = () => {
     const [time, setTime] = useState('15:00');
     const [hasEndDate, setHasEndDate] = useState(false);
     const [endDate, setEndDate] = useState('');
-    const [hasEndTime, setHasEndTime] = useState(true);
-    const [endTime, setEndTime] = useState('16:00');
+    const [endTime, setEndTime] = useState('');
     const [description, setDescription] = useState('');
     const [clubId, setClubId] = useState('');
     const [recurring, setRecurring] = useState('');
     const [recurrenceEndDate, setRecurrenceEndDate] = useState('');
     const [eventTags, setEventTags] = useState<string[]>([]);
-    const [editingEvent, setEditingEvent] = useState<any>(null);
+    const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
+    const [formSessionKey, setFormSessionKey] = useState(0);
+
+    // Event list filter state
+    const [eventTimeFilter, setEventTimeFilter] = useState<EventTimeFilter>('upcoming');
+    const [eventSearch, setEventSearch] = useState('');
+    const [eventCategoryFilter, setEventCategoryFilter] = useState('');
+    const eventFormRef = useRef<HTMLDivElement>(null);
 
     // Club form state
     const [clubName, setClubName] = useState('');
@@ -62,6 +64,10 @@ export const AdminDashboard = () => {
     const [uploading, setUploading] = useState(false);
     const [editingClub, setEditingClub] = useState<Club | null>(null);
     const [customCategory, setCustomCategory] = useState('');
+
+    // Club list filter state
+    const [clubSearch, setClubSearch] = useState('');
+    const [clubCategoryFilter, setClubCategoryFilter] = useState('');
 
     // Cropper State
     const [cropFileUrl, setCropFileUrl] = useState<string | null>(null);
@@ -77,42 +83,42 @@ export const AdminDashboard = () => {
             .catch(() => navigate('/admin'));
     }, [navigate]);
 
-    const timeOptions = (() => {
-        const t = [];
-        for (let h = 7; h <= 20; h++) {
-            for (let m = 0; m < 60; m += 15) {
-                const ampm = h >= 12 ? 'PM' : 'AM';
-                const dh = h > 12 ? h - 12 : h === 0 ? 12 : h;
-                const dm = m.toString().padStart(2, '0');
-                t.push({ value: `${h.toString().padStart(2, '0')}:${dm}`, label: `${dh}:${dm} ${ampm}` });
-            }
-        }
-        return t;
-    })();
-
     const handleEventSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setSubmitting(true);
         try {
             let dt: Date;
             let endDt: Date | null = null;
-            const targetEndDate = endDate || date;
+            const targetEndDate = hasEndDate && endDate ? endDate : date;
 
             if (scheduleMode === 'timed') {
+                if (!isValidHHmm(time)) {
+                    toast('Please enter a valid start time', 'error');
+                    return;
+                }
+                if (endTime && !isValidHHmm(endTime)) {
+                    toast('Please enter a valid end time', 'error');
+                    return;
+                }
                 dt = fromSchoolTime(`${date}T${time}:00`);
-                if (hasEndDate) {
-                    endDt = hasEndTime && endTime
-                        ? fromSchoolTime(`${targetEndDate}T${endTime}:00`)
-                        : fromSchoolTime(`${targetEndDate}T23:59:59`);
+                if (endTime) {
+                    endDt = fromSchoolTime(`${targetEndDate}T${endTime}:00`);
+                } else if (hasEndDate && endDate) {
+                    endDt = fromSchoolTime(`${targetEndDate}T23:59:59`);
                 }
             } else if (scheduleMode === 'allDay') {
                 dt = fromSchoolTime(`${date}T08:00:00`);
                 endDt = fromSchoolTime(`${targetEndDate}T17:00:00`);
             } else {
                 dt = fromSchoolTime(`${date}T00:00:00`);
-                if (hasEndDate) {
+                if (hasEndDate && endDate) {
                     endDt = fromSchoolTime(`${targetEndDate}T23:59:59`);
                 }
+            }
+
+            if (endDt && endDt < dt) {
+                toast('End date/time must be on or after the start date/time', 'error');
+                return;
             }
 
             const finalTags = eventTags.filter(t => !MARKER_TAGS.includes(t));
@@ -133,29 +139,30 @@ export const AdminDashboard = () => {
 
             const r = await fetch(url, {
                 method, headers: { 'Content-Type': 'application/json' }, credentials: 'include',
-                body: JSON.stringify({ 
-                    title, 
-                    date: dt.toISOString(), 
-                    endDate: endDt?.toISOString() || null, 
+                body: JSON.stringify({
+                    title,
+                    date: dt.toISOString(),
+                    endDate: endDt?.toISOString() || null,
                     recurrenceEndDate: recurrenceEndDate ? fromSchoolTime(`${recurrenceEndDate}T23:59:59`).toISOString() : null,
-                    description: description || null, 
-                    clubId: clubId || null, 
-                    recurring: recurring || null, 
-                    tags: finalTags 
+                    description: description || null,
+                    clubId: clubId || null,
+                    recurring: recurring || null,
+                    tags: finalTags,
                 }),
             });
             if (r.ok) {
-                invalidateCache();
                 toast(editingEvent ? 'Event updated!' : 'Event published!');
                 resetEventForm();
                 refreshData('all').catch(() => {});
+            } else {
+                const d = await r.json();
+                toast(d.error || 'Failed', 'error');
             }
-            else { const d = await r.json(); toast(d.error || 'Failed', 'error'); }
         } catch { toast('Submission error', 'error'); }
         finally { setSubmitting(false); }
     };
 
-    const handleDeleteEvent = async (event: any) => {
+    const handleDeleteEvent = async (event: EventItem) => {
         const confirmDelete = window.confirm('Are you sure you want to delete this event?');
         if (!confirmDelete) return;
 
@@ -166,26 +173,37 @@ export const AdminDashboard = () => {
 
         const r = await fetch(`${import.meta.env.VITE_API_URL}/api/events/${event.id}?allFuture=${allFuture}`, { method: 'DELETE', credentials: 'include' });
         if (r.ok) {
-            invalidateCache();
             toast(allFuture ? 'Event series deleted' : 'Event deleted');
-            if (editingEvent && (editingEvent.id === event.id || allFuture)) {
+            if (editingEvent && (editingEvent.id === event.id || (allFuture && isSameRecurringSeries(event, editingEvent)))) {
                 resetEventForm();
             }
             refreshData('events').catch(() => {});
+        } else {
+            toast('Failed to delete', 'error');
         }
-        else toast('Failed to delete', 'error');
     };
 
     const handleClubSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        const normalizedInsta = clubInsta.trim() ? normalizeSocialUrl(clubInsta, 'instagram') : null;
+        if (clubInsta.trim() && !normalizedInsta) {
+            toast('Invalid Instagram URL or handle (e.g. @handle or https://instagram.com/...)', 'error');
+            return;
+        }
+        const normalizedDiscord = clubDiscord.trim() ? normalizeSocialUrl(clubDiscord, 'discord') : null;
+        if (clubDiscord.trim() && !normalizedDiscord) {
+            toast('Invalid Discord invite URL or code (e.g. https://discord.gg/...)', 'error');
+            return;
+        }
+
         setSubmitting(true);
         const finalCategory = clubCategory === '__custom__' ? customCategory : clubCategory;
-        const body = { 
-            name: clubName, 
-            category: finalCategory, 
-            description: clubDesc, 
-            instagram: clubInsta || null, 
-            discord: clubDiscord || null, 
+        const body = {
+            name: clubName,
+            category: finalCategory,
+            description: clubDesc,
+            instagram: normalizedInsta,
+            discord: normalizedDiscord,
             imageUrl: clubImageUrl || null,
             isFeatured: clubIsFeatured
         };
@@ -200,7 +218,6 @@ export const AdminDashboard = () => {
                 body: JSON.stringify(body),
             });
             if (r.ok) {
-                invalidateCache();
                 toast(editingClub ? 'Club updated!' : 'Club created!');
                 resetClubForm();
                 refreshData('all').catch(() => {});
@@ -219,7 +236,6 @@ export const AdminDashboard = () => {
                 credentials: 'include',
             });
             if (r.ok) {
-                invalidateCache();
                 const updated = await r.json();
                 toast(updated.isFeatured ? 'Club pinned to Featured!' : 'Club removed from Featured');
                 await refreshData('all');
@@ -234,7 +250,7 @@ export const AdminDashboard = () => {
     const handleDeleteClub = async (id: string) => {
         if (!window.confirm('Delete this club and all its events?')) return;
         const r = await fetch(`${import.meta.env.VITE_API_URL}/api/clubs/${id}`, { method: 'DELETE', credentials: 'include' });
-        if (r.ok) { invalidateCache(); toast('Club deleted'); refreshData('clubs'); }
+        if (r.ok) { toast('Club deleted'); refreshData('clubs'); }
         else toast('Failed to delete', 'error');
     };
 
@@ -242,7 +258,6 @@ export const AdminDashboard = () => {
         if (!window.confirm(`Delete category "${category}" AND all its clubs and events? This cannot be undone.`)) return;
         const r = await fetch(`${import.meta.env.VITE_API_URL}/api/categories/${encodeURIComponent(category)}`, { method: 'DELETE', credentials: 'include' });
         if (r.ok) {
-            invalidateCache();
             toast('Category deleted');
             refreshData('all');
         } else {
@@ -258,7 +273,6 @@ export const AdminDashboard = () => {
             body: JSON.stringify({ color })
         });
         if (r.ok) {
-            invalidateCache();
             toast('Category color updated');
             refreshData('categories');
         } else {
@@ -266,8 +280,9 @@ export const AdminDashboard = () => {
         }
     };
 
-    const startEditEvent = (event: any) => {
-        setEditingEvent(event);
+    const populateEventForm = (event: EventItem, asDuplicate = false) => {
+        setEditingEvent(asDuplicate ? null : event);
+        setFormSessionKey(k => k + 1);
         setTitle(event.title);
         setDescription(event.description || '');
         setClubId(event.clubId || '');
@@ -298,11 +313,9 @@ export const AdminDashboard = () => {
 
         // For recurring events, determine the series cutoff date (Repeat Until Date)
         if (event.recurring) {
-            const seriesEvents = events.filter(e => 
-                e.title?.trim().toLowerCase() === event.title?.trim().toLowerCase() && 
-                (e.clubId || null) === (event.clubId || null) && 
-                Boolean(e.recurring)
-            ).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+            const seriesEvents = events
+                .filter(e => isSameRecurringSeries(event, e))
+                .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
             const lastInSeries = seriesEvents[seriesEvents.length - 1];
             if (lastInSeries && seriesEvents.length > 1) {
@@ -320,48 +333,39 @@ export const AdminDashboard = () => {
             const eMm = String(ed.getMonth() + 1).padStart(2, '0');
             const eDd = String(ed.getDate()).padStart(2, '0');
             const endDateString = `${eYyyy}-${eMm}-${eDd}`;
-
+            const sameDay = endDateString === startDateString;
             const eHours = ed.getHours();
             const eMinutes = ed.getMinutes();
-            if (eHours === 23 && eMinutes === 59) {
-                setHasEndTime(false);
-            } else {
-                setHasEndTime(true);
-                setEndTime(`${String(eHours).padStart(2, '0')}:${String(eMinutes).padStart(2, '0')}`);
-            }
-
-            const sameDay = endDateString === startDateString;
-            const hasSpecificEndTime = eHours !== 0 && (eHours !== 23 || eMinutes !== 59);
 
             if (detectedMode === 'timed') {
-                // Only mark multi-day or custom end time if it spans across different days or has a non-midnight/non-eod end time
-                if ((!event.recurring && (!sameDay || hasSpecificEndTime)) || (event.recurring && hasSpecificEndTime)) {
-                    setEndDate(endDateString);
-                    setHasEndDate(true);
-                } else {
-                    setHasEndDate(false);
-                    setEndDate('');
-                }
+                const isImplicitEndOfDay = (eHours === 23 && eMinutes === 59) || (sameDay && eHours === 0 && eMinutes === 0);
+                setEndTime(isImplicitEndOfDay ? '' : `${String(eHours).padStart(2, '0')}:${String(eMinutes).padStart(2, '0')}`);
+                setHasEndDate(!sameDay);
+                setEndDate(!sameDay ? endDateString : '');
             } else {
-                // Non-timed modes: the same-day end (17:00 / 23:59) is implicit — only multi-day shows the end date field
-                if (!sameDay) {
-                    setEndDate(endDateString);
-                    setHasEndDate(true);
-                } else {
-                    setHasEndDate(false);
-                    setEndDate('');
-                }
+                setEndTime('');
+                setHasEndDate(!sameDay);
+                setEndDate(!sameDay ? endDateString : '');
             }
         } else {
             setHasEndDate(false);
             setEndDate('');
-            setHasEndTime(true);
-            setEndTime('16:00');
+            setEndTime('');
+        }
+
+        eventFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (asDuplicate) {
+            toast('Event copied to form — pick a new date and publish');
         }
     };
 
+    const startEditEvent = (event: EventItem) => populateEventForm(event, false);
+
+    const duplicateEvent = (event: EventItem) => populateEventForm(event, true);
+
     const resetEventForm = () => {
         setEditingEvent(null);
+        setFormSessionKey(k => k + 1);
         setTitle('');
         setDescription('');
         setClubId('');
@@ -373,8 +377,7 @@ export const AdminDashboard = () => {
         setTime('15:00');
         setHasEndDate(false);
         setEndDate('');
-        setHasEndTime(true);
-        setEndTime('16:00');
+        setEndTime('');
     };
 
     const startEditClub = (club: Club) => {
@@ -470,6 +473,11 @@ export const AdminDashboard = () => {
         color: active ? '#FFF' : 'var(--text-secondary)',
     });
 
+    const normalizedInstaPreview = clubInsta.trim() ? normalizeSocialUrl(clubInsta, 'instagram') : null;
+    const isInstaInvalid = Boolean(clubInsta.trim() && !normalizedInstaPreview);
+    const normalizedDiscordPreview = clubDiscord.trim() ? normalizeSocialUrl(clubDiscord, 'discord') : null;
+    const isDiscordInvalid = Boolean(clubDiscord.trim() && !normalizedDiscordPreview);
+
     const toggleEventTag = (tagName: string) => {
         if (eventTags.includes(tagName)) {
             setEventTags(eventTags.filter(t => t !== tagName));
@@ -528,7 +536,7 @@ export const AdminDashboard = () => {
 
             {/* Event Tab */}
             {tab === 'events' && (
-                <div className="card" style={{ padding: '36px', animation: 'fadeUp 0.3s ease both', background: '#FFFFFF' }}>
+                <div ref={eventFormRef} className="card" style={{ padding: '36px', animation: 'fadeUp 0.3s ease both', background: '#FFFFFF' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '28px', paddingBottom: '18px', borderBottom: '1px solid var(--border)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                             {editingEvent ? <Edit3 size={24} style={{ color: 'var(--bcss-red)' }} /> : <PlusCircle size={24} style={{ color: 'var(--bcss-red)' }} />}
@@ -552,7 +560,7 @@ export const AdminDashboard = () => {
                                 </select>
                             </div>
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, minmax(0, 1fr))', gap: '20px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, minmax(0, 1fr))', gap: '20px' }}>
                             <div><label className="label">Date *</label><input required type="date" className="input" value={date} onChange={e => setDate(e.target.value)} /></div>
                             <div>
                                 <label className="label">Schedule</label>
@@ -563,18 +571,6 @@ export const AdminDashboard = () => {
                                     <option value="holiday">No School (holiday)</option>
                                 </select>
                             </div>
-                            <div>
-                                <label className="label">Time</label>
-                                {scheduleMode === 'timed' ? (
-                                    <select className="input" value={time} onChange={e => setTime(e.target.value)}>
-                                        {timeOptions.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                                    </select>
-                                ) : (
-                                    <div className="input" style={{ color: 'var(--text-muted)', cursor: 'default', background: 'var(--bg-secondary)' }}>
-                                        {scheduleMode === 'allDay' ? '8:00 AM – 5:00 PM' : scheduleMode === 'holiday' ? 'All day · no school' : 'All day · school open'}
-                                    </div>
-                                )}
-                            </div>
                             <div><label className="label">Recurrence</label>
                                 <select className="input" value={recurring} onChange={e => setRecurring(e.target.value)}>
                                     <option value="">None (One-time)</option>
@@ -584,6 +580,67 @@ export const AdminDashboard = () => {
                                 </select>
                             </div>
                         </div>
+
+                        {scheduleMode === 'timed' ? (
+                            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '20px' }}>
+                                <div>
+                                    <label className="label">Start Time *</label>
+                                    <TimeInput
+                                        key={`start-${formSessionKey}`}
+                                        required
+                                        value={time}
+                                        onChange={setTime}
+                                        ariaLabel="Start Time"
+                                    />
+                                </div>
+                                <div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
+                                        <label className="label" style={{ marginBottom: 0 }}>End Time (Optional)</label>
+                                        {isValidHHmm(time) && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                {DURATION_OPTIONS.map(opt => {
+                                                    const target = addMinutesToTime(time, opt.minutes);
+                                                    if (!target) return null;
+                                                    const active = endTime === target;
+                                                    return (
+                                                        <button
+                                                            key={opt.label}
+                                                            type="button"
+                                                            onClick={() => setEndTime(target)}
+                                                            style={{
+                                                                background: active ? 'var(--bcss-red-soft)' : 'var(--bg-secondary)',
+                                                                border: active ? '1px solid var(--bcss-red)' : '1px solid var(--border)',
+                                                                color: active ? 'var(--bcss-red)' : 'var(--text-secondary)',
+                                                                fontSize: '0.72rem',
+                                                                fontWeight: 700,
+                                                                padding: '2px 8px',
+                                                                borderRadius: 'var(--radius-pill)',
+                                                                cursor: 'pointer',
+                                                            }}
+                                                        >
+                                                            {opt.label}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                    <TimeInput
+                                        key={`end-${formSessionKey}`}
+                                        value={endTime}
+                                        onChange={setEndTime}
+                                        referenceStartTime={time}
+                                        allowClear
+                                        placeholder="Optional (e.g. 4:30)"
+                                        ariaLabel="End Time"
+                                    />
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="input" style={{ color: 'var(--text-muted)', cursor: 'default', background: 'var(--bg-secondary)' }}>
+                                {scheduleMode === 'allDay' ? '8:00 AM – 5:00 PM' : scheduleMode === 'holiday' ? 'All day · no school' : 'All day · school open'}
+                            </div>
+                        )}
 
                         {recurring && (
                             <div style={{ animation: 'fadeUp 0.2s ease both', background: 'rgba(255, 46, 84, 0.04)', border: '1px solid rgba(255, 46, 84, 0.18)', borderRadius: 'var(--radius-md)', padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -603,32 +660,23 @@ export const AdminDashboard = () => {
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px' }}>
                             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                                <input type="checkbox" checked={hasEndDate} onChange={e => setHasEndDate(e.target.checked)} style={{ accentColor: 'var(--bcss-red)', width: '16px', height: '16px' }} />
-                                {scheduleMode === 'timed' ? 'Multi-day or specify end time' : 'Multi-day event'}
+                                <input
+                                    type="checkbox"
+                                    checked={hasEndDate}
+                                    onChange={e => {
+                                        setHasEndDate(e.target.checked);
+                                        if (!e.target.checked) setEndDate('');
+                                    }}
+                                    style={{ accentColor: 'var(--bcss-red)', width: '16px', height: '16px' }}
+                                />
+                                Multi-day event (different end date)
                             </label>
                         </div>
 
                         {hasEndDate && (
-                            <div style={{ display: 'grid', gridTemplateColumns: (isMobile || scheduleMode !== 'timed') ? '1fr' : '1fr 1fr', gap: '20px', animation: 'fadeUp 0.2s ease both' }}>
-                                <div><label className="label">End Date</label><input required type="date" className="input" value={endDate} onChange={e => setEndDate(e.target.value)} /></div>
-                                {scheduleMode === 'timed' && (
-                                    <div>
-                                        <label className="label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                            End Time
-                                            <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', fontSize: '0.72rem', fontWeight: 600, textTransform: 'none', letterSpacing: 0, color: 'var(--text-muted)' }}>
-                                                <input type="checkbox" checked={hasEndTime} onChange={e => setHasEndTime(e.target.checked)} style={{ accentColor: 'var(--bcss-red)', width: '14px', height: '14px' }} />
-                                                Specific time
-                                            </label>
-                                        </label>
-                                        {hasEndTime ? (
-                                            <select className="input" value={endTime} onChange={e => setEndTime(e.target.value)}>
-                                                {timeOptions.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-                                            </select>
-                                        ) : (
-                                            <div className="input" style={{ color: 'var(--text-muted)', cursor: 'default' }}>End of Day</div>
-                                        )}
-                                    </div>
-                                )}
+                            <div style={{ animation: 'fadeUp 0.2s ease both' }}>
+                                <label className="label">End Date *</label>
+                                <input required type="date" className="input" value={endDate} min={date || undefined} onChange={e => setEndDate(e.target.value)} />
                             </div>
                         )}
 
@@ -672,21 +720,60 @@ export const AdminDashboard = () => {
 
                     {(() => {
                         const now = new Date();
-                        const upcomingEvents = filterRecurringEvents(events).filter(e => {
+                        const isUpcomingEvent = (e: EventItem): boolean => {
                             const start = new Date(e.date);
                             const end = e.endDate ? new Date(e.endDate) : null;
                             if (end) {
                                 return end >= now;
-                            } else if (isAllDayEvent(start, null)) {
-                                // All-day events stay listed for their entire school-local day
-                                return endOfSchoolDay(start) >= now;
-                            } else {
-                                const oneHourLater = new Date(start.getTime() + 60 * 60 * 1000);
-                                return oneHourLater >= now;
                             }
+                            if (isAllDayEvent(start, null)) {
+                                return endOfSchoolDay(start) >= now;
+                            }
+                            const oneHourLater = new Date(start.getTime() + 60 * 60 * 1000);
+                            return oneHourLater >= now;
+                        };
+
+                        const baseEvents = filterRecurringEvents(events);
+                        const upcomingCount = baseEvents.filter(isUpcomingEvent).length;
+                        const pastCount = baseEvents.length - upcomingCount;
+                        const preFilteredEvents = baseEvents
+                            .filter(e => {
+                                if (eventTimeFilter === 'upcoming' && !isUpcomingEvent(e)) return false;
+                                if (eventTimeFilter === 'past' && isUpcomingEvent(e)) return false;
+
+                                if (eventCategoryFilter) {
+                                    const catLower = eventCategoryFilter.toLowerCase();
+                                    const clubCatMatch = e.club?.category?.toLowerCase().trim() === catLower;
+                                    const tagMatch = e.tags?.some(t => t.toLowerCase().trim() === catLower);
+                                    if (!clubCatMatch && !tagMatch) return false;
+                                }
+                                return true;
+                            })
+                            .sort((a, b) => {
+                                const tA = new Date(a.date).getTime();
+                                const tB = new Date(b.date).getTime();
+                                return eventTimeFilter === 'upcoming' ? tA - tB : tB - tA;
+                            });
+
+                        const filteredEvents = rankAndFilter(preFilteredEvents, eventSearch, e => {
+                            let dateKeywords = '';
+                            try {
+                                dateKeywords = format(toSchoolTime(e.date), 'MMMM MMM d yyyy EEEE EEE');
+                            } catch {
+                                dateKeywords = '';
+                            }
+                            return [
+                                { text: e.title, weight: 5 },
+                                { text: e.club?.name || 'Burnaby Central School Event', weight: 3.5 },
+                                { text: e.club?.category, weight: 2.5 },
+                                { text: (e.tags || []).join(' '), weight: 2.5 },
+                                { text: e.recurring, weight: 1.5 },
+                                { text: dateKeywords, weight: 1.5 },
+                                { text: e.description, weight: 1 },
+                            ];
                         });
 
-                        const getEventCategoryColor = (event: any) => {
+                        const getEventCategoryColor = (event: EventItem) => {
                             const clubCat = event.club?.category;
                             const matched = categories.find(c => c.name === clubCat);
                             if (matched) return matched.color;
@@ -703,21 +790,94 @@ export const AdminDashboard = () => {
                             return '#0F172A';
                         };
 
+                        const listHeading = eventTimeFilter === 'upcoming'
+                            ? 'Upcoming Scheduled Events'
+                            : eventTimeFilter === 'past'
+                                ? 'Past Scheduled Events'
+                                : 'All Scheduled Events';
+
                         return (
                             <div style={{ marginTop: '44px' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '20px', paddingBottom: '14px', borderBottom: '1px solid var(--border)' }}>
-                                    <CalIcon size={20} style={{ color: 'var(--bcss-red)' }} />
-                                    <h2 style={{ fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>Upcoming Scheduled Events ({upcomingEvents.length})</h2>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px', paddingBottom: '14px', borderBottom: '1px solid var(--border)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                        <CalIcon size={20} style={{ color: 'var(--bcss-red)' }} />
+                                        <h2 style={{ fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
+                                            {listHeading} ({filteredEvents.length})
+                                        </h2>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '4px', background: 'var(--bg-secondary)', padding: '4px', borderRadius: 'var(--radius-pill)', border: '1px solid var(--border)' }}>
+                                        {([
+                                            { id: 'upcoming', label: `Upcoming (${upcomingCount})` },
+                                            { id: 'past', label: `Past (${pastCount})` },
+                                            { id: 'all', label: `All (${baseEvents.length})` },
+                                        ] as const).map(opt => (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                onClick={() => setEventTimeFilter(opt.id)}
+                                                style={{
+                                                    padding: '6px 14px',
+                                                    borderRadius: 'var(--radius-pill)',
+                                                    border: 'none',
+                                                    cursor: 'pointer',
+                                                    fontSize: '0.78rem',
+                                                    fontWeight: 700,
+                                                    fontFamily: 'var(--font-display)',
+                                                    background: eventTimeFilter === opt.id ? 'var(--bcss-red)' : 'transparent',
+                                                    color: eventTimeFilter === opt.id ? '#FFFFFF' : 'var(--text-secondary)',
+                                                    transition: 'all 0.15s ease',
+                                                }}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 220px', gap: '12px', marginBottom: '16px' }}>
+                                    <div style={{ position: 'relative' }}>
+                                        <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                                        <input
+                                            type="text"
+                                            className="input"
+                                            placeholder="Search events by title, club, tag, or description..."
+                                            value={eventSearch}
+                                            onChange={e => setEventSearch(e.target.value)}
+                                            style={{ paddingLeft: '40px', paddingRight: eventSearch ? '36px' : '16px' }}
+                                        />
+                                        {eventSearch && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setEventSearch('')}
+                                                aria-label="Clear event search"
+                                                style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', display: 'flex' }}
+                                            >
+                                                <X size={15} />
+                                            </button>
+                                        )}
+                                    </div>
+                                    <select
+                                        className="input"
+                                        aria-label="Filter events by category"
+                                        value={eventCategoryFilter}
+                                        onChange={e => setEventCategoryFilter(e.target.value)}
+                                    >
+                                        <option value="">All Categories</option>
+                                        {categories.map(c => (
+                                            <option key={c.name} value={c.name}>{c.name}</option>
+                                        ))}
+                                    </select>
                                 </div>
 
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '420px', overflowY: 'auto', paddingRight: '4px' }}>
-                                    {upcomingEvents.map((event, idx) => {
+                                    {filteredEvents.map((event, idx) => {
                                         const d = toSchoolTime(event.date);
                                         const categoryColor = getEventCategoryColor(event);
+                                        const isPast = !isUpcomingEvent(event);
                                         return (
-                                            <div 
-                                                key={event.id || idx} 
-                                                className="card card-hover" 
+                                            <div
+                                                key={event.id || idx}
+                                                className="card card-hover"
                                                 style={{
                                                     padding: '16px 20px',
                                                     display: 'flex',
@@ -726,11 +886,24 @@ export const AdminDashboard = () => {
                                                     gap: '16px',
                                                     borderLeft: `4px solid ${categoryColor}`,
                                                     background: '#FFFFFF',
+                                                    opacity: isPast ? 0.88 : 1,
                                                 }}
                                             >
                                                 <div style={{ flex: 1, minWidth: 0 }}>
                                                     <div style={{ fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', color: 'var(--text-main)' }}>
                                                         <span style={{ wordBreak: 'break-word' }}>{event.title}</span>
+                                                        {isPast && (
+                                                            <span style={{
+                                                                fontSize: '0.68rem',
+                                                                padding: '2px 8px',
+                                                                background: 'var(--bg-secondary)',
+                                                                color: 'var(--text-muted)',
+                                                                border: '1px solid var(--border)',
+                                                                borderRadius: 'var(--radius-pill)',
+                                                                fontWeight: 700,
+                                                                textTransform: 'uppercase',
+                                                            }}>Past</span>
+                                                        )}
                                                         {event.tags && event.tags.length > 0 && (
                                                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                                                                 {event.tags.map((t: string) => {
@@ -757,18 +930,39 @@ export const AdminDashboard = () => {
                                                     </div>
                                                 </div>
                                                 <div style={{ display: 'flex', gap: '6px' }}>
-                                                    <button onClick={() => startEditEvent(event)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--text-secondary)' }} title="Edit Event">
+                                                    <button type="button" onClick={() => duplicateEvent(event)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--text-secondary)' }} title="Duplicate Event">
+                                                        <Copy size={16} />
+                                                    </button>
+                                                    <button type="button" onClick={() => startEditEvent(event)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--text-secondary)' }} title="Edit Event">
                                                         <Edit3 size={16} />
                                                     </button>
-                                                    <button onClick={() => handleDeleteEvent(event)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--bcss-red)' }} title="Delete Event">
+                                                    <button type="button" onClick={() => handleDeleteEvent(event)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--bcss-red)' }} title="Delete Event">
                                                         <Trash2 size={16} />
                                                     </button>
                                                 </div>
                                             </div>
                                         );
                                     })}
-                                    {upcomingEvents.length === 0 && (
-                                        <div className="card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>No upcoming events scheduled</div>
+                                    {filteredEvents.length === 0 && (
+                                        <div className="card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                            <div>
+                                                {eventSearch || eventCategoryFilter
+                                                    ? 'No events match your current search or category filter.'
+                                                    : eventTimeFilter === 'past'
+                                                        ? 'No past events recorded.'
+                                                        : 'No upcoming events scheduled'}
+                                            </div>
+                                            {(eventSearch || eventCategoryFilter) && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setEventSearch(''); setEventCategoryFilter(''); }}
+                                                    className="btn btn-outline"
+                                                    style={{ marginTop: '14px', fontSize: '0.84rem', padding: '8px 16px' }}
+                                                >
+                                                    Reset search &amp; filters
+                                                </button>
+                                            )}
+                                        </div>
                                     )}
                                 </div>
                             </div>
@@ -814,8 +1008,46 @@ export const AdminDashboard = () => {
                             <div><label className="label">Description *</label><textarea required className="input" rows={3} style={{ resize: 'vertical' }} placeholder="Overview of the club's mission and activities..." value={clubDesc} onChange={e => setClubDesc(e.target.value)} /></div>
                             
                             <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '16px' }}>
-                                <div><label className="label">Instagram Link</label><input className="input" placeholder="https://instagram.com/..." value={clubInsta} onChange={e => setClubInsta(e.target.value)} /></div>
-                                <div><label className="label">Discord Invite</label><input className="input" placeholder="https://discord.gg/..." value={clubDiscord} onChange={e => setClubDiscord(e.target.value)} /></div>
+                                <div>
+                                    <label className="label">Instagram Link or Handle</label>
+                                    <input
+                                        className="input"
+                                        placeholder="@handle or URL"
+                                        value={clubInsta}
+                                        onChange={e => setClubInsta(e.target.value)}
+                                        style={isInstaInvalid ? { borderColor: 'var(--bcss-red)' } : undefined}
+                                    />
+                                    {isInstaInvalid && (
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--bcss-red)', fontWeight: 600, marginTop: '4px' }}>
+                                            Invalid Instagram handle or URL
+                                        </div>
+                                    )}
+                                    {normalizedInstaPreview && normalizedInstaPreview !== clubInsta.trim() && (
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', wordBreak: 'break-all' }}>
+                                            Saves as: {normalizedInstaPreview}
+                                        </div>
+                                    )}
+                                </div>
+                                <div>
+                                    <label className="label">Discord Invite</label>
+                                    <input
+                                        className="input"
+                                        placeholder="discord.gg/... or code"
+                                        value={clubDiscord}
+                                        onChange={e => setClubDiscord(e.target.value)}
+                                        style={isDiscordInvalid ? { borderColor: 'var(--bcss-red)' } : undefined}
+                                    />
+                                    {isDiscordInvalid && (
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--bcss-red)', fontWeight: 600, marginTop: '4px' }}>
+                                            Invalid Discord invite URL or code
+                                        </div>
+                                    )}
+                                    {normalizedDiscordPreview && normalizedDiscordPreview !== clubDiscord.trim() && (
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px', wordBreak: 'break-all' }}>
+                                            Saves as: {normalizedDiscordPreview}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
 
                             {/* Image Upload */}
@@ -896,80 +1128,146 @@ export const AdminDashboard = () => {
                     {/* Content Lists */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
                         {/* Club List */}
-                        <div>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                    <Users size={20} style={{ color: 'var(--bcss-red)' }} />
-                                    <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.25rem', margin: 0, color: 'var(--text-main)' }}>
-                                        Registered Clubs ({clubs.length})
-                                    </h3>
-                                </div>
-                                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', background: 'var(--bg-secondary)', padding: '4px 10px', borderRadius: 'var(--radius-pill)', border: '1px solid var(--border)' }}>
-                                    ⭐ {clubs.filter(c => c.isFeatured).length} Featured
-                                </span>
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '380px', overflowY: 'auto', paddingRight: '4px' }}>
-                                {clubs.map(club => (
-                                    <div key={club.id} className="card card-hover" style={{
-                                        padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', background: '#FFFFFF',
-                                    }}>
-                                        <div style={{ flex: 1, minWidth: 0 }}>
-                                            <div style={{ fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)', wordBreak: 'break-word', color: 'var(--text-main)' }}>{club.name}</div>
-                                            <span style={{ 
-                                                marginTop: '6px', 
-                                                fontSize: '0.68rem', 
-                                                padding: '3px 10px', 
-                                                background: categories.find(c => c.name.toLowerCase().trim() === club.category.toLowerCase().trim())?.color || 'var(--bcss-red)', 
-                                                color: '#FFFFFF', 
-                                                fontWeight: 800, 
-                                                borderRadius: 'var(--radius-pill)', 
-                                                display: 'inline-block', 
-                                                fontFamily: 'var(--font-display)', 
-                                                textTransform: 'uppercase' 
+                        {(() => {
+                            const categoryFilteredClubs = clubs.filter(club => {
+                                if (clubCategoryFilter && club.category.toLowerCase().trim() !== clubCategoryFilter.toLowerCase().trim()) {
+                                    return false;
+                                }
+                                return true;
+                            });
+                            const filteredClubs = rankAndFilter(categoryFilteredClubs, clubSearch, club => [
+                                { text: club.name, weight: 5 },
+                                { text: club.category, weight: 3 },
+                                { text: club.description, weight: 1.5 },
+                                { text: club.instagram, weight: 1.5 },
+                                { text: club.discord, weight: 1.5 },
+                            ]);
+
+                            return (
+                                <div>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                            <Users size={20} style={{ color: 'var(--bcss-red)' }} />
+                                            <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.25rem', margin: 0, color: 'var(--text-main)' }}>
+                                                Registered Clubs ({filteredClubs.length}{filteredClubs.length !== clubs.length ? ` of ${clubs.length}` : ''})
+                                            </h3>
+                                        </div>
+                                        <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-muted)', background: 'var(--bg-secondary)', padding: '4px 10px', borderRadius: 'var(--radius-pill)', border: '1px solid var(--border)' }}>
+                                            ⭐ {clubs.filter(c => c.isFeatured).length} Featured
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 180px', gap: '10px', marginBottom: '14px' }}>
+                                        <div style={{ position: 'relative' }}>
+                                            <Search size={15} style={{ position: 'absolute', left: '13px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                                            <input
+                                                type="text"
+                                                className="input"
+                                                placeholder="Search clubs..."
+                                                value={clubSearch}
+                                                onChange={e => setClubSearch(e.target.value)}
+                                                style={{ paddingLeft: '38px', paddingRight: clubSearch ? '34px' : '14px' }}
+                                            />
+                                            {clubSearch && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setClubSearch('')}
+                                                    aria-label="Clear club search"
+                                                    style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', display: 'flex' }}
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            )}
+                                        </div>
+                                        <select
+                                            className="input"
+                                            aria-label="Filter clubs by category"
+                                            value={clubCategoryFilter}
+                                            onChange={e => setClubCategoryFilter(e.target.value)}
+                                        >
+                                            <option value="">All Categories</option>
+                                            {categories.map(c => (
+                                                <option key={c.name} value={c.name}>{c.name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '380px', overflowY: 'auto', paddingRight: '4px' }}>
+                                        {filteredClubs.map(club => (
+                                            <div key={club.id} className="card card-hover" style={{
+                                                padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', background: '#FFFFFF',
                                             }}>
-                                                {club.category}
-                                            </span>
-                                        </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                                            <button 
-                                                type="button" 
-                                                onClick={() => handleToggleFeatured(club.id)} 
-                                                className="btn" 
-                                                style={{ 
-                                                    padding: '6px 12px', 
-                                                    fontSize: '0.78rem', 
-                                                    fontWeight: 700, 
-                                                    display: 'flex', 
-                                                    alignItems: 'center', 
-                                                    gap: '6px', 
-                                                    borderRadius: 'var(--radius-pill)', 
-                                                    border: club.isFeatured ? '1px solid #FCD34D' : '1px solid var(--border)', 
-                                                    background: club.isFeatured ? '#FEF3C7' : 'var(--bg-secondary)', 
-                                                    color: club.isFeatured ? '#B45309' : 'var(--text-secondary)', 
-                                                    cursor: 'pointer', 
-                                                    transition: 'all 0.2s ease', 
-                                                }} 
-                                                title={club.isFeatured ? 'Click to unpin from dashboard featured' : 'Click to pin to dashboard featured'}
-                                            >
-                                                <Star size={14} fill={club.isFeatured ? '#F59E0B' : 'none'} style={{ color: club.isFeatured ? '#F59E0B' : 'var(--text-muted)' }} />
-                                                {club.isFeatured ? 'Featured' : 'Feature'}
-                                            </button>
-                                            <button onClick={() => startEditClub(club)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--text-secondary)' }} title="Edit Club">
-                                                <Edit3 size={16} />
-                                            </button>
-                                            <button onClick={() => handleDeleteClub(club.id)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--bcss-red)' }} title="Delete Club">
-                                                <Trash2 size={16} />
-                                            </button>
-                                        </div>
+                                                <div style={{ flex: 1, minWidth: 0 }}>
+                                                    <div style={{ fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)', wordBreak: 'break-word', color: 'var(--text-main)' }}>{club.name}</div>
+                                                    <span style={{
+                                                        marginTop: '6px',
+                                                        fontSize: '0.68rem',
+                                                        padding: '3px 10px',
+                                                        background: categories.find(c => c.name.toLowerCase().trim() === club.category.toLowerCase().trim())?.color || 'var(--bcss-red)',
+                                                        color: '#FFFFFF',
+                                                        fontWeight: 800,
+                                                        borderRadius: 'var(--radius-pill)',
+                                                        display: 'inline-block',
+                                                        fontFamily: 'var(--font-display)',
+                                                        textTransform: 'uppercase'
+                                                    }}>
+                                                        {club.category}
+                                                    </span>
+                                                </div>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleToggleFeatured(club.id)}
+                                                        className="btn"
+                                                        style={{
+                                                            padding: '6px 12px',
+                                                            fontSize: '0.78rem',
+                                                            fontWeight: 700,
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            gap: '6px',
+                                                            borderRadius: 'var(--radius-pill)',
+                                                            border: club.isFeatured ? '1px solid #FCD34D' : '1px solid var(--border)',
+                                                            background: club.isFeatured ? '#FEF3C7' : 'var(--bg-secondary)',
+                                                            color: club.isFeatured ? '#B45309' : 'var(--text-secondary)',
+                                                            cursor: 'pointer',
+                                                            transition: 'all 0.2s ease',
+                                                        }}
+                                                        title={club.isFeatured ? 'Click to unpin from dashboard featured' : 'Click to pin to dashboard featured'}
+                                                    >
+                                                        <Star size={14} fill={club.isFeatured ? '#F59E0B' : 'none'} style={{ color: club.isFeatured ? '#F59E0B' : 'var(--text-muted)' }} />
+                                                        {club.isFeatured ? 'Featured' : 'Feature'}
+                                                    </button>
+                                                    <button onClick={() => startEditClub(club)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--text-secondary)' }} title="Edit Club">
+                                                        <Edit3 size={16} />
+                                                    </button>
+                                                    <button onClick={() => handleDeleteClub(club.id)} className="btn btn-ghost" style={{ padding: '8px', color: 'var(--bcss-red)' }} title="Delete Club">
+                                                        <Trash2 size={16} />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                        {filteredClubs.length === 0 && (
+                                            <div className="card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                                                <div>
+                                                    {clubSearch || clubCategoryFilter
+                                                        ? 'No clubs match your current search or category filter.'
+                                                        : 'No clubs created yet. Add your first Burnaby Central club!'}
+                                                </div>
+                                                {(clubSearch || clubCategoryFilter) && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => { setClubSearch(''); setClubCategoryFilter(''); }}
+                                                        className="btn btn-outline"
+                                                        style={{ marginTop: '14px', fontSize: '0.84rem', padding: '8px 16px' }}
+                                                    >
+                                                        Reset search &amp; filters
+                                                    </button>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
-                                ))}
-                                {clubs.length === 0 && (
-                                    <div className="card" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                                        No clubs created yet. Add your first Burnaby Central club!
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                                </div>
+                            );
+                        })()}
 
                         {/* Category List */}
                         <div>

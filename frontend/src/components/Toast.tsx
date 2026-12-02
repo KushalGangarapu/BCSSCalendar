@@ -1,18 +1,12 @@
-import { useState, createContext, useContext, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { ToastContext } from '../context/toastContextDef';
 
 interface Toast {
     id: number; 
     message: string; 
     type: 'success' | 'error';
 }
-
-interface ToastContextType {
-    toast: (message: string, type?: 'success' | 'error') => void;
-}
-
-const ToastContext = createContext<ToastContextType>({ toast: () => { } });
-export const useToast = () => useContext(ToastContext);
 
 export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
     const [toasts, setToasts] = useState<Toast[]>([]);

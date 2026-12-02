@@ -7,12 +7,12 @@
 ---
 
 ## Project Impact (At a Glance)
-* **Target Audience:** 1,500+ students and faculty at Burnaby Central Secondary.
-* **Performance:** Sub-100ms load times using consolidated batch APIs, real-time Server-Sent Events (SSE), backend Gzip compression, and PWA Stale-While-Revalidate caching.
+* **Audience & Reach:** Built for **students, parents, and faculty** at Burnaby Central Secondary — linked on the school's student bulletin with **1,700+ unique visitors**.
+* **Performance:** Fast initial loads and route transitions using lazy-loaded page chunks (`React.lazy()`), consolidated bootstrap/batch APIs, a single real-time Server-Sent Events (SSE) stream, backend Gzip compression, and PWA Stale-While-Revalidate caching.
 
-Welcome to the **Wildcat Calendar** project! This is a production-ready, full-stack web application built to serve as a centralized hub for students, teachers, and administrators at Burnaby Central Secondary School (BCSS). It streamlines club discovery, simplifies event scheduling, and builds school community engagement.
+Welcome to the **Wildcat Calendar** project! This is a production-ready, full-stack web application built to serve as a centralized hub for students, parents, teachers, and administrators at Burnaby Central Secondary School (BCSS). Featured on the student bulletin and trusted by 1,700+ unique visitors, it streamlines club discovery, simplifies event scheduling, and strengthens school community engagement.
 
-The system is designed from the ground up to solve a real-world problem: replacing fragmented social media announcements and physical bulletin boards with an integrated, timezone-safe, and offline-capable interactive calendar and content management platform.
+The system is designed from the ground up to solve a real-world problem: replacing fragmented social media announcements and physical bulletin boards with an integrated, timezone-safe, and offline-capable interactive calendar and content management platform for families and students.
 
 ---
 
@@ -29,16 +29,16 @@ The system is designed from the ground up to solve a real-world problem: replaci
 
 ### Rich Event Descriptions & Interactive Links
 * **Markdown & Auto-Linked URLs:** Event descriptions support full Markdown syntax (`react-markdown`, `remark-gfm`) and automatic conversion of plain text URLs into interactive hyperlinks.
-* **Protocol Security Whitelisting (`linkUtils.ts`):** All URLs are validated to strictly permit safe protocols (`https://`, `http://`, `mailto:`), blocking script execution exploits while gracefully preserving balanced parentheses in URLs (e.g. Wikipedia links).
+* **Protocol Security Whitelisting & Social Normalization (`linkUtils.ts`):** All URLs are validated to strictly permit safe protocols (`https://`, `http://`, `mailto:`), blocking script execution exploits while gracefully preserving balanced parentheses in URLs (e.g. Wikipedia links). `normalizeSocialUrl` also normalizes Instagram/Discord handles (such as `@handle` or invite codes) into validated HTTPS URLs on both admin save and public display.
 * **Admin Link Insertion Toolbar (`DescriptionEditor.tsx`):** In-form link insertion modal that auto-populates highlighted text, provides quick preset chips (`+ Form`, `+ Meeting`, `+ Instagram`), keyboard accessibility (`Enter`/`Escape` navigation), and an instant "Write" vs "Preview" tab toggle.
 * **External Link Hardening:** Links render with clean visual external indicators (`ExternalLink`), `target="_blank"`, `rel="noopener noreferrer"`, and event propagation stop handlers to avoid unwanted modal closing.
 
 ### Recurrence Engine & Cutoff Pruning
-* **Automatic Recurrence Spawning:** When administrators create recurring events (weekly, bi-weekly, or monthly), the backend calculates future dates using `date-fns` and writes them to the database as distinct relational entities up to the recurrence end date.
+* **Automatic Recurrence Spawning (`seriesId`):** When administrators create recurring events (weekly, bi-weekly, or monthly), the backend assigns a shared `seriesId` UUID, calculates future dates using `date-fns`, and writes them to the database as distinct relational entities up to the recurrence end date (with legacy fallback matching for older rows without a `seriesId`).
 * **Intelligent Cutoff Pruning & Extension:**
   - Moving a recurrence series cutoff date **earlier** automatically prunes and deletes obsolete future occurrences from the database.
   - Moving a recurrence series cutoff date **later** dynamically generates the missing future occurrences.
-* **Smart Relational Updates & Deletion:** When editing or deleting a recurring event, the system prompts the administrator to either modify/delete that specific instance or automatically cascade changes to all future instances in the recurrence series.
+* **Smart Relational Updates & Deletion:** When editing or deleting a recurring event, the system prompts the administrator to either modify/delete that specific instance (decoupling its `seriesId`) or automatically cascade changes to all future instances in the recurrence series.
 * **Optional Club Association (General School Events):** Events support optional `clubId` fields (`clubId: null`), enabling general school-wide announcements, holidays, and exam schedules to be posted independently without creating artificial club profiles.
 
 ### School-Time Anchoring (Timezone-Proof Scheduling)
@@ -49,9 +49,9 @@ The system is designed from the ground up to solve a real-world problem: replaci
 * **Admin Misconfiguration Guard:** The admin dashboard surfaces a warning banner when the device's own timezone is unrecognizable to the browser's ICU — the calendar itself stays correct either way.
 
 ### Real-Time Server-Sent Events (SSE) Sync
-* **Zero-Latency Live Broadcast:** An integrated SSE stream (`GET /api/sync/stream`) broadcasts mutations (created, updated, or deleted events, clubs, categories, and featured status) to connected student clients in real time.
+* **Zero-Latency Live Broadcast:** An integrated SSE stream (`GET /api/sync/stream`) broadcasts mutations (created, updated, or deleted events, clubs, categories, and featured status) to connected clients in real time.
 * **Compression Bypassing:** Express `compression()` middleware is configured to stream raw `text/event-stream` payloads with zero buffering delay.
-* **Unified Global Data Context:** Frontend uses a central `DataContext` with bootstrap synchronization for instantaneous 0ms page loads and seamless background refreshes.
+* **Unified Global Data Context:** Frontend uses a single central `DataContext` (`useAppData`) with bootstrap synchronization, exponential backoff (`3s–60s`) on SSE reconnect, and a slower `90s` fallback poll active only when disconnected.
 
 ### Progressive Web App (PWA) Integration
 * **Installed Application Experience:** Fully installable on iOS, Android, macOS, and Windows with a standalone display mode and custom branding icons (authentic 192×192 and 512×512 maskable). Installs to the home screen as **"Wildcat Clubs"**.
@@ -69,7 +69,7 @@ The system is designed from the ground up to solve a real-world problem: replaci
 
 ### Real-world Calendar Integrations
 * **Direct Google Calendar App Deep-Linking:** Automatically constructs parameter-mapped Google Calendar creation URLs that leverage App/Universal Links to open the native Google Calendar app directly on mobile devices with pre-filled event details.
-* **Native Apple Calendar Integration:** Implements a custom backend streaming endpoint (`/api/events/:id/ics`) serving raw RFC-5545 iCalendar data inline. On Apple devices (iOS, macOS), browsers intercept this stream to launch the native "Add Event" calendar panel directly within the browser tab. All-day events export as floating `VALUE=DATE` properties with type-matched `UNTIL` values, so they land on the correct calendar day on any recipient device.
+* **Native Apple Calendar Integration:** Implements a custom backend streaming endpoint (`/api/events/:id/ics`) serving RFC-5545 compliant iCalendar data inline with 75-octet UTF-8 line folding and proper text escaping. On Apple devices (iOS, macOS), browsers intercept this stream to launch the native "Add Event" calendar panel directly within the browser tab. All-day events export as floating `VALUE=DATE` properties and timed events export as UTC `DATE-TIME`, each with type-matched `UNTIL` values so they land on the correct calendar day on any recipient device.
 
 ### BCSS Branding Design System (Vanilla CSS)
 * **Zero Framework Overhead:** Built entirely with Vanilla CSS (no Tailwind or heavy component libraries), demonstrating clean CSS layout techniques (CSS Grid, Flexbox, custom keyframe transitions, scroll snapping).
@@ -102,10 +102,10 @@ This forces login requests for valid and invalid usernames to consume approximat
 * **Algorithm Pinning:** The JWT validation library explicitly pins the allowed signature verification algorithm to `HS256`, preventing standard signature bypass exploits.
 
 ### 3. Proxy-Resilient Rate Limiting
-Instead of relying solely on IP-address rate limiting (which fails at schools since hundreds of students share a single public IP, or fails against attackers rotating VPN proxies), the system implements a cookie-backed rate limiter (`rateLimiter.ts`):
+Instead of relying solely on IP-address rate limiting (which fails at schools since hundreds of students share a single public IP, or fails against attackers rotating VPN proxies), the system configures `app.set('trust proxy', 1)` behind reverse proxies and implements a cookie-backed rate limiter (`rateLimiter.ts`):
 1. Upon first contact, the backend sets a secure, 10-year tracking cookie called `deviceId` containing a UUID.
 2. The rate limiter counts login requests grouped by this unique `deviceId`.
-3. If the browser blocks cookies, the system falls back safely to IP-based tracking.
+3. If the browser blocks cookies, the system falls back safely to IP-based tracking via `ipKeyGenerator`.
 This allows legitimate students behind the school NAT to browse freely while pinning brute-force attacks directly to individual client terminals.
 
 ---
@@ -125,7 +125,7 @@ model User {
 
 model Category {
   name      String   @id
-  color     String   @default("var(--red)") // Custom color code used by calendar frontend
+  color     String   @default("var(--bcss-red)") // Validated CSS color or --bcss-* token
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -153,12 +153,14 @@ model Event {
   clubId      String?  // Optional relation for General School Events
   club        Club?    @relation(fields: [clubId], references: [id])
   recurring   String?  // null, "weekly", "biweekly", "monthly"
+  seriesId    String?  // Shared UUID across occurrences in a recurring series
   tags        String[] @default([])
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([date])
   @@index([clubId])
+  @@index([seriesId])
 }
 
 model Metrics {
@@ -250,7 +252,8 @@ BCSS-Calendar/
     │   │   ├── common/
     │   │   │   ├── DescriptionEditor.tsx # Rich description editor with link modal & live preview
     │   │   │   ├── ImageCropModal.tsx    # Reusable banner cropper (zoom, rotate, preview, skip)
-    │   │   │   └── RichDescription.tsx   # Sanitized markdown & link renderer
+    │   │   │   ├── RichDescription.tsx   # Sanitized markdown & link renderer
+    │   │   │   └── TimeInput.tsx         # Type-in time input with AM/PM dropdown matching .input style
     │   │   ├── MobileFilterDropdown.tsx  # Touch-friendly multi-select filter dropdown
     │   │   ├── Navbar.tsx                # Zero-overflow responsive navigation bar
     │   │   ├── PwaInstallBanner.tsx      # Elevated PWA installation banner prompt
@@ -258,12 +261,16 @@ BCSS-Calendar/
     │   │   ├── Skeleton.tsx              # CSS-pulsed skeleton loading screens
     │   │   └── Toast.tsx                 # Interactive alert messages provider
     │   ├── context/
-    │   │   └── DataContext.tsx           # Real-time state store & SSE listener
+    │   │   ├── DataContext.tsx           # Real-time state provider & SSE listener
+    │   │   ├── dataContextDef.ts         # Shared data context definition & types
+    │   │   └── toastContextDef.ts        # Shared toast context definition & types
     │   ├── hooks/
+    │   │   ├── useAppData.ts             # Global data context consumer hook
     │   │   ├── useIsMobile.ts            # Dynamic window-resize listener hook
-    │   │   └── usePageTitle.ts           # Title & SEO synchronization hook
+    │   │   ├── usePageTitle.ts           # Title & SEO synchronization hook
+    │   │   └── useToast.ts               # Toast notifications consumer hook
     │   ├── pages/
-    │   │   ├── AdminDashboard.tsx        # Dynamic club/event management and crop panel
+    │   │   ├── AdminDashboard.tsx        # Event/club manager, search/filters, crop panel
     │   │   ├── AdminPortal.tsx           # Admin authentication screen
     │   │   ├── ClubPage.tsx              # Dynamic individual club page
     │   │   ├── ClubsDirectory.tsx        # List of all clubs with filters and search
@@ -271,13 +278,14 @@ BCSS-Calendar/
     │   │   ├── EventPage.tsx             # Dedicated full-page event view
     │   │   └── MasterCalendar.tsx        # Calendar page integrating all views
     │   ├── utils/
-    │   │   ├── apiCache.ts               # Session cache & core data prefetching
     │   │   ├── calendarExport.ts         # Google & Apple calendar app deep link helpers
     │   │   ├── cropImage.ts              # Easy-crop helper mapping
-    │   │   ├── linkUtils.ts              # URL safety validation & link parsing
+    │   │   ├── linkUtils.ts              # URL safety validation, link parsing & social normalization
     │   │   ├── recurringUtils.ts         # Recurring series collapse for list views
+    │   │   ├── searchUtils.ts            # Multi-token, typo-tolerant ranked search helper
+    │   │   ├── timeInputUtils.ts         # Flexible time parsing, 12h formatting & duration helpers
     │   │   └── timeUtils.ts              # Timezone conversion & live event calculation
-    │   ├── App.tsx                   # Main routes mapping
+    │   ├── App.tsx                   # Lazy-loaded routes mapping
     │   ├── index.css                 # Custom BCSS design system CSS stylesheet
     │   └── main.tsx                  # Vite render mount
     ├── vite.config.ts                # Vite config (React + PWA Manifest definitions)

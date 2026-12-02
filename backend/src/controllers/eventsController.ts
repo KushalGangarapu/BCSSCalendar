@@ -1,4 +1,6 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
+import { v4 as uuidv4 } from 'uuid';
 import { prisma } from '../prismaClient';
 import { addWeeks, addMonths, addDays, format } from 'date-fns';
 import { toZonedTime, fromZonedTime } from 'date-fns-tz';
@@ -7,8 +9,145 @@ import { clearCache, getCache, setCache } from '../utils/cache';
 const VALID_RECURRING = ['weekly', 'biweekly', 'monthly'] as const;
 type Recurring = (typeof VALID_RECURRING)[number];
 
+const MAX_TITLE_LENGTH = 200;
+const MAX_DESCRIPTION_LENGTH = 5000;
+const MAX_LOCATION_LENGTH = 200;
+const MAX_TAGS_COUNT = 20;
+const MAX_TAG_LENGTH = 64;
+
 const isRecurring = (value: unknown): value is Recurring =>
     typeof value === 'string' && (VALID_RECURRING as readonly string[]).includes(value);
+
+const buildSeriesWhere = (event: {
+    seriesId: string | null;
+    title: string;
+    clubId: string | null;
+    recurring: string | null;
+}): Prisma.EventWhereInput =>
+    event.seriesId
+        ? { seriesId: event.seriesId }
+        : { title: event.title, clubId: event.clubId, recurring: event.recurring };
+
+type ValidatedEventInput =
+    | {
+          ok: true;
+          data: {
+              title: string;
+              date: Date;
+              endDate: Date | null;
+              description: string | null;
+              clubId: string | null;
+              recurring: Recurring | null;
+              tags: string[];
+              recurrenceEndDate: unknown;
+          };
+      }
+    | { ok: false; status: number; error: string };
+
+const validateEventInput = (body: Record<string, unknown> | undefined): ValidatedEventInput => {
+    const { title, date, endDate, description, clubId, recurring, tags, location, recurrenceEndDate } = body ?? {};
+
+    if (typeof title !== 'string' || !title.trim()) {
+        return { ok: false, status: 400, error: 'Missing required fields: title and date' };
+    }
+    const trimmedTitle = title.trim();
+    if (trimmedTitle.length > MAX_TITLE_LENGTH) {
+        return { ok: false, status: 400, error: `Title must be ${MAX_TITLE_LENGTH} characters or fewer` };
+    }
+
+    if (date === undefined || date === null || date === '') {
+        return { ok: false, status: 400, error: 'Missing required fields: title and date' };
+    }
+    const parsedDate = new Date(date as string | number | Date);
+    if (isNaN(parsedDate.getTime())) {
+        return { ok: false, status: 400, error: 'Invalid date' };
+    }
+
+    let parsedEndDate: Date | null = null;
+    if (endDate !== undefined && endDate !== null && endDate !== '') {
+        parsedEndDate = new Date(endDate as string | number | Date);
+        if (isNaN(parsedEndDate.getTime())) {
+            return { ok: false, status: 400, error: 'Invalid endDate' };
+        }
+        if (parsedEndDate.getTime() < parsedDate.getTime()) {
+            return { ok: false, status: 400, error: 'End date/time must be on or after start date/time' };
+        }
+    }
+
+    let normalizedDescription: string | null = null;
+    if (description !== undefined && description !== null) {
+        if (typeof description !== 'string') {
+            return { ok: false, status: 400, error: 'Description must be a string' };
+        }
+        if (description.length > MAX_DESCRIPTION_LENGTH) {
+            return { ok: false, status: 400, error: `Description must be ${MAX_DESCRIPTION_LENGTH} characters or fewer` };
+        }
+        normalizedDescription = description;
+    }
+
+    if (location !== undefined && location !== null) {
+        if (typeof location !== 'string') {
+            return { ok: false, status: 400, error: 'Location must be a string' };
+        }
+        if (location.trim().length > MAX_LOCATION_LENGTH) {
+            return { ok: false, status: 400, error: `Location must be ${MAX_LOCATION_LENGTH} characters or fewer` };
+        }
+    }
+
+    let normalizedRecurring: Recurring | null = null;
+    if (recurring !== undefined && recurring !== null && recurring !== '') {
+        if (!isRecurring(recurring)) {
+            return { ok: false, status: 400, error: 'Invalid recurring value' };
+        }
+        normalizedRecurring = recurring;
+    }
+
+    let normalizedTags: string[] = [];
+    if (tags !== undefined && tags !== null) {
+        if (!Array.isArray(tags)) {
+            return { ok: false, status: 400, error: 'Tags must be an array of strings' };
+        }
+        if (tags.length > MAX_TAGS_COUNT) {
+            return { ok: false, status: 400, error: `Cannot exceed ${MAX_TAGS_COUNT} tags` };
+        }
+        const seen = new Set<string>();
+        for (const tag of tags) {
+            if (typeof tag !== 'string' || !tag.trim()) {
+                return { ok: false, status: 400, error: 'Each tag must be a non-empty string' };
+            }
+            const trimmedTag = tag.trim();
+            if (trimmedTag.length > MAX_TAG_LENGTH) {
+                return { ok: false, status: 400, error: `Each tag must be ${MAX_TAG_LENGTH} characters or fewer` };
+            }
+            if (!seen.has(trimmedTag)) {
+                seen.add(trimmedTag);
+                normalizedTags.push(trimmedTag);
+            }
+        }
+    }
+
+    let normalizedClubId: string | null = null;
+    if (clubId !== undefined && clubId !== null && clubId !== '') {
+        if (typeof clubId !== 'string') {
+            return { ok: false, status: 400, error: 'Invalid clubId' };
+        }
+        normalizedClubId = clubId.trim() || null;
+    }
+
+    return {
+        ok: true,
+        data: {
+            title: trimmedTitle,
+            date: parsedDate,
+            endDate: parsedEndDate,
+            description: normalizedDescription,
+            clubId: normalizedClubId,
+            recurring: normalizedRecurring,
+            tags: normalizedTags,
+            recurrenceEndDate,
+        },
+    };
+};
 
 // School events always follow the school's wall clock, not the server's.
 // BC adopted permanent UTC-7 ("Pacific Time", PCT) on Mar 8, 2026 — no more
@@ -100,17 +239,22 @@ export const getEvents = async (req: Request, res: Response) => {
 };
 
 export const createEvent = async (req: Request, res: Response) => {
-    const { title, date, endDate, description, clubId, recurring, tags } = req.body ?? {};
-
-    if (!title || !date) {
-        res.status(400).json({ error: 'Missing required fields: title and date' });
+    const validated = validateEventInput(req.body);
+    if (!validated.ok) {
+        res.status(validated.status).json({ error: validated.error });
         return;
     }
 
-    if (recurring !== undefined && recurring !== null && !isRecurring(recurring)) {
-        res.status(400).json({ error: 'Invalid recurring value' });
-        return;
-    }
+    const {
+        title,
+        date: baseDate,
+        endDate: baseEndDate,
+        description,
+        clubId,
+        recurring: recurringValue,
+        tags,
+        recurrenceEndDate,
+    } = validated.data;
 
     // Confirm the club exists if clubId is provided.
     if (clubId) {
@@ -122,25 +266,9 @@ export const createEvent = async (req: Request, res: Response) => {
     }
 
     try {
-        const baseDate = new Date(date);
-        if (isNaN(baseDate.getTime())) {
-            res.status(400).json({ error: 'Invalid date' });
-            return;
-        }
-
-        const baseEndDate = endDate ? new Date(endDate) : null;
-        if (endDate && isNaN(baseEndDate!.getTime())) {
-            res.status(400).json({ error: 'Invalid endDate' });
-            return;
-        }
-
-        const recurringValue = isRecurring(recurring) ? recurring : null;
-
         // Calculate repeatUntil (recurrence end date) vs same-day occurrence duration
         let repeatUntil: Date | null = null;
         let occurrenceDurationMs: number | null = null;
-
-        const { recurrenceEndDate } = req.body ?? {};
 
         if (recurringValue) {
             if (recurrenceEndDate) {
@@ -166,7 +294,8 @@ export const createEvent = async (req: Request, res: Response) => {
             occurrenceDurationMs = Math.max(0, baseEndDate.getTime() - baseDate.getTime());
         }
 
-        const newEvents = [];
+        const seriesId = recurringValue ? uuidv4() : null;
+        const newEvents: Prisma.EventCreateManyInput[] = [];
         let i = 0;
         const maxInstances = recurringValue === 'weekly' ? 52 : (recurringValue === 'biweekly' ? 26 : (recurringValue === 'monthly' ? 24 : 1));
 
@@ -185,10 +314,11 @@ export const createEvent = async (req: Request, res: Response) => {
                 title,
                 date: eventDate,
                 endDate: occurrenceEndDate,
-                description: description ?? null,
-                clubId: clubId || null,
+                description,
+                clubId,
                 recurring: recurringValue,
-                tags: Array.isArray(tags) ? tags : [],
+                seriesId,
+                tags,
             });
 
             i++;
@@ -198,7 +328,7 @@ export const createEvent = async (req: Request, res: Response) => {
         await prisma.event.createMany({ data: newEvents });
         clearCache();
 
-        res.status(201).json({ message: 'Event(s) created successfully', count: newEvents.length });
+        res.status(201).json({ message: 'Event(s) created successfully', count: newEvents.length, seriesId });
     } catch (error) {
         console.error('Error creating event:', error);
         res.status(500).json({ error: 'Failed to create event' });
@@ -219,9 +349,7 @@ export const deleteEvent = async (req: Request, res: Response) => {
         if (allFuture === 'true' && event.recurring) {
             await prisma.event.deleteMany({
                 where: {
-                    title: event.title,
-                    clubId: event.clubId,
-                    recurring: event.recurring,
+                    ...buildSeriesWhere(event),
                     date: { gte: event.date }
                 }
             });
@@ -259,9 +387,7 @@ export const getEventById = async (req: Request, res: Response) => {
         if (event.recurring) {
             const lastEvent = await prisma.event.findFirst({
                 where: {
-                    title: event.title,
-                    clubId: event.clubId,
-                    recurring: event.recurring,
+                    ...buildSeriesWhere(event),
                     date: { gte: event.date }
                 },
                 orderBy: { date: 'desc' }
@@ -288,17 +414,23 @@ export const getEventById = async (req: Request, res: Response) => {
 export const updateEvent = async (req: Request, res: Response): Promise<void> => {
     const { id } = req.params;
     const { allFuture } = req.query;
-    const { title, date, endDate, recurrenceEndDate, description, clubId, recurring, tags } = req.body ?? {};
 
-    if (!title || !date) {
-        res.status(400).json({ error: 'Missing required fields: title and date' });
+    const validated = validateEventInput(req.body);
+    if (!validated.ok) {
+        res.status(validated.status).json({ error: validated.error });
         return;
     }
 
-    if (recurring !== undefined && recurring !== null && !isRecurring(recurring)) {
-        res.status(400).json({ error: 'Invalid recurring value' });
-        return;
-    }
+    const {
+        title,
+        date: newDate,
+        endDate: newEndDate,
+        description,
+        clubId,
+        recurring: recurringValue,
+        tags,
+        recurrenceEndDate,
+    } = validated.data;
 
     if (clubId) {
         const club = await prisma.club.findUnique({ where: { id: clubId }, select: { id: true } });
@@ -309,33 +441,17 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
     }
 
     try {
-        const newDate = new Date(date);
-        if (isNaN(newDate.getTime())) {
-            res.status(400).json({ error: 'Invalid date' });
-            return;
-        }
-
-        const newEndDate = endDate ? new Date(endDate) : null;
-        if (endDate && isNaN(newEndDate!.getTime())) {
-            res.status(400).json({ error: 'Invalid endDate' });
-            return;
-        }
-
         const originalEvent = await prisma.event.findUnique({ where: { id: id as string } });
         if (!originalEvent) {
             res.status(404).json({ error: 'Event not found' });
             return;
         }
 
-        const recurringValue = isRecurring(recurring) ? recurring : null;
-
         if (allFuture === 'true' && originalEvent.recurring) {
             // Find all future events in the series starting from this event's original date
             const futureEvents = await prisma.event.findMany({
                 where: {
-                    title: originalEvent.title,
-                    clubId: originalEvent.clubId,
-                    recurring: originalEvent.recurring,
+                    ...buildSeriesWhere(originalEvent),
                     date: { gte: originalEvent.date }
                 },
                 orderBy: { date: 'asc' }
@@ -364,17 +480,19 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
                             title,
                             date: newDate,
                             endDate: duration !== null ? new Date(newDate.getTime() + duration) : null,
-                            description: description ?? null,
-                            clubId: clubId || null,
+                            description,
+                            clubId,
                             recurring: null,
-                            tags: Array.isArray(tags) ? tags : [],
+                            seriesId: null,
+                            tags,
                         }
                     }),
                     ...(toDeleteIds.length > 0 ? [prisma.event.deleteMany({ where: { id: { in: toDeleteIds } } })] : [])
                 ]);
             } else {
-                // Updating recurring series
-                const updates: any[] = [];
+                // Updating recurring series (preserve seriesId or backfill one for legacy rows)
+                const activeSeriesId = originalEvent.seriesId || uuidv4();
+                const updates: Prisma.PrismaPromise<unknown>[] = [];
                 const toDeleteIds: string[] = [];
                 let latestEventDate = newDate;
 
@@ -402,10 +520,11 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
                                     title,
                                     date: shiftedDate,
                                     endDate: shiftedEndDate,
-                                    description: description ?? null,
-                                    clubId: clubId || null,
+                                    description,
+                                    clubId,
                                     recurring: recurringValue,
-                                    tags: Array.isArray(tags) ? tags : [],
+                                    seriesId: activeSeriesId,
+                                    tags,
                                 }
                             })
                         );
@@ -421,7 +540,7 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
 
                 // Generate occurrences: a cadence change rebuilds the whole series forward
                 // from the edited date; otherwise only extend when the cutoff was pushed out.
-                const newCreatedOccurrences = [];
+                const newCreatedOccurrences: Prisma.EventCreateManyInput[] = [];
                 if (repeatUntil && (cadenceChanged || repeatUntil > latestEventDate)) {
                     let nextInstanceIndex = 1;
                     const maxInstances = recurringValue === 'weekly' ? 52 : (recurringValue === 'biweekly' ? 26 : 24);
@@ -438,17 +557,18 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
                                 title,
                                 date: candidateDate,
                                 endDate: duration !== null ? new Date(candidateDate.getTime() + duration) : null,
-                                description: description ?? null,
-                                clubId: clubId || null,
+                                description,
+                                clubId,
                                 recurring: recurringValue,
-                                tags: Array.isArray(tags) ? tags : [],
+                                seriesId: activeSeriesId,
+                                tags,
                             });
                         }
                         nextInstanceIndex++;
                     }
                 }
 
-                const transactionOps: any[] = [...updates];
+                const transactionOps: Prisma.PrismaPromise<unknown>[] = [...updates];
                 if (toDeleteIds.length > 0) {
                     transactionOps.push(prisma.event.deleteMany({ where: { id: { in: toDeleteIds } } }));
                 }
@@ -460,13 +580,16 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
             }
         } else {
             // If it was part of a recurring series and we only edit this instance,
-            // set recurring to null to decouple it from future cascading edits/deletions.
-            const updatedRecurring = (originalEvent.recurring && allFuture !== 'true') ? null : recurringValue;
+            // set recurring & seriesId to null to decouple it from future cascading edits/deletions.
+            const isDecoupling = Boolean(originalEvent.recurring && allFuture !== 'true');
+            const updatedRecurring = isDecoupling ? null : recurringValue;
 
             // Turning a one-off event into a recurring series must actually create the
             // occurrences — previously the flag was saved but no instances were generated.
-            const spawned: any[] = [];
+            let updatedSeriesId: string | null = null;
+            const spawned: Prisma.EventCreateManyInput[] = [];
             if (updatedRecurring && !originalEvent.recurring) {
+                updatedSeriesId = uuidv4();
                 let repeatUntil: Date | null = null;
                 if (recurrenceEndDate) {
                     const parsedUntil = parseRecurrenceEnd(recurrenceEndDate);
@@ -483,10 +606,11 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
                         title,
                         date: occurrenceDate,
                         endDate: duration !== null ? new Date(occurrenceDate.getTime() + duration) : null,
-                        description: description ?? null,
-                        clubId: clubId || null,
+                        description,
+                        clubId,
                         recurring: updatedRecurring,
-                        tags: Array.isArray(tags) ? tags : [],
+                        seriesId: updatedSeriesId,
+                        tags,
                     });
                 }
             }
@@ -498,10 +622,11 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
                         title,
                         date: newDate,
                         endDate: newEndDate,
-                        description: description ?? null,
-                        clubId: clubId || null,
+                        description,
+                        clubId,
                         recurring: updatedRecurring,
-                        tags: Array.isArray(tags) ? tags : [],
+                        seriesId: updatedSeriesId,
+                        tags,
                     }
                 }),
                 ...(spawned.length > 0 ? [prisma.event.createMany({ data: spawned })] : []),
@@ -514,6 +639,36 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
         console.error('Error updating event:', error);
         res.status(500).json({ error: 'Failed to update event' });
     }
+};
+
+const escapeIcsText = (value: string): string =>
+    value
+        .replace(/\\/g, '\\\\')
+        .replace(/\r\n|\r|\n/g, '\\n')
+        .replace(/([,;])/g, '\\$1');
+
+// Fold ICS content lines at 75 UTF-8 octets per RFC 5545 Section 3.1
+const foldIcsLine = (line: string): string => {
+    if (Buffer.byteLength(line, 'utf8') <= 75) return line;
+    const segments: string[] = [];
+    let current = '';
+    let currentBytes = 0;
+
+    for (const ch of line) {
+        const chBytes = Buffer.byteLength(ch, 'utf8');
+        if (currentBytes + chBytes > 75 && current.length > 0) {
+            segments.push(current);
+            current = ' ' + ch;
+            currentBytes = 1 + chBytes;
+        } else {
+            current += ch;
+            currentBytes += chBytes;
+        }
+    }
+    if (current.length > 0) {
+        segments.push(current);
+    }
+    return segments.join('\r\n');
 };
 
 export const getEventIcs = async (req: Request, res: Response): Promise<void> => {
@@ -557,8 +712,9 @@ export const getEventIcs = async (req: Request, res: Response): Promise<void> =>
         const start = formatToUtcBasic(event.date);
         const end = formatToUtcBasic(event.endDate || getFallbackEndDate(event.date));
         const stamp = formatToUtcBasic(new Date());
-        const cleanTitle = event.title.replace(/[,;]/g, '\\$&');
-        const cleanDesc = (event.description || '').replace(/\n/g, '\\n').replace(/[,;]/g, '\\$&') + `\\n\\nHosted by: ${event.club?.name || 'School Event'}`;
+        const cleanTitle = escapeIcsText(event.title);
+        const descText = `${event.description || ''}\n\nHosted by: ${event.club?.name || 'School Event'}`;
+        const cleanDesc = escapeIcsText(descText);
 
         const icsLines = [
             'BEGIN:VCALENDAR',
@@ -584,9 +740,7 @@ export const getEventIcs = async (req: Request, res: Response): Promise<void> =>
         if (event.recurring) {
             const lastEvent = await prisma.event.findFirst({
                 where: {
-                    title: event.title,
-                    clubId: event.clubId,
-                    recurring: event.recurring,
+                    ...buildSeriesWhere(event),
                     date: { gte: event.date }
                 },
                 orderBy: { date: 'desc' }
@@ -605,12 +759,13 @@ export const getEventIcs = async (req: Request, res: Response): Promise<void> =>
 
             let untilStr = '';
             if (lastEvent) {
-                // UNTIL value type must match DTSTART — DATE for all-day, DATE-TIME(UTC) otherwise
+                // UNTIL value type must match DTSTART — DATE for all-day, DATE-TIME(UTC) otherwise.
+                // Per RFC 5545, UNTIL bounds occurrence start times (DTSTART) inclusively, so use
+                // lastEvent.date rather than lastEvent.endDate / +1h fallback.
                 if (isAllDay) {
                     untilStr = `;UNTIL=${format(toZonedTime(lastEvent.date, SCHOOL_TZ), 'yyyyMMdd')}`;
                 } else {
-                    const untilDate = lastEvent.endDate || getFallbackEndDate(lastEvent.date);
-                    untilStr = `;UNTIL=${formatToUtcBasic(untilDate)}`;
+                    untilStr = `;UNTIL=${formatToUtcBasic(lastEvent.date)}`;
                 }
             }
 
@@ -624,7 +779,7 @@ export const getEventIcs = async (req: Request, res: Response): Promise<void> =>
             'END:VCALENDAR'
         );
 
-        const icsContent = icsLines.join('\r\n');
+        const icsContent = icsLines.map(foldIcsLine).join('\r\n');
 
         res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
         res.setHeader('Content-Disposition', `inline; filename="${event.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.ics"`);

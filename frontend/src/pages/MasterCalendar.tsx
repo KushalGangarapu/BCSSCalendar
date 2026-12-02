@@ -14,28 +14,12 @@ import { EventDetailModal } from '../components/calendar/EventDetailModal';
 import { EditEventModal } from '../components/calendar/EditEventModal';
 import { MobileFilterDropdown } from '../components/MobileFilterDropdown';
 import { PrintSchedule } from '../components/calendar/PrintSchedule';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { useAppData, type EventItem } from '../context/DataContext';
+import { useAppData } from '../hooks/useAppData';
+import type { EventItem } from '../context/DataContext';
 import { filterRecurringEvents } from '../utils/recurringUtils';
 import { OBSERVANCE_TAG, NO_SCHOOL_TAG, getTagPillColor, toSchoolTime } from '../utils/timeUtils';
-
-interface Event {
-    id: string; title: string; date: string; endDate?: string | null; description?: string;
-    clubId?: string;
-    club?: { name: string; category: string };
-    recurring?: string | null;
-    tags?: string[];
-}
-
-const useIsMobile = () => {
-    const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
-    useEffect(() => {
-        const handler = () => setIsMobile(window.innerWidth <= 768);
-        window.addEventListener('resize', handler);
-        return () => window.removeEventListener('resize', handler);
-    }, []);
-    return isMobile;
-};
 
 // Color-coding for event types
 const getEventStyle = (_clubName?: string, categoryColor?: string | null): React.CSSProperties => {
@@ -52,9 +36,9 @@ export const MasterCalendar = () => {
     const [view, setView] = useState<'month' | 'week' | 'day' | 'agenda'>('month');
     const [month, setMonth] = useState(() => toSchoolTime(new Date()));
     const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
-    const [hovered, setHovered] = useState<Event | null>(null);
-    const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
-    const [editingEvent, setEditingEvent] = useState<Event | null>(null);
+    const [hovered, setHovered] = useState<EventItem | null>(null);
+    const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
+    const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
     const [isAdmin, setIsAdmin] = useState(false);
     const [followedOnly, setFollowedOnly] = useState(false);
     const [followedClubIds] = useState<string[]>(() => {
@@ -86,7 +70,7 @@ export const MasterCalendar = () => {
             .catch(() => setIsAdmin(false));
     }, []);
 
-    const handleDelete = async (event: Event) => {
+    const handleDelete = async (event: EventItem) => {
         const confirmDelete = window.confirm('Are you sure you want to delete this event?');
         if (!confirmDelete) return;
 
@@ -121,7 +105,7 @@ export const MasterCalendar = () => {
 
     const displayEvents = filterRecurringEvents(events).filter(eventMatchesFilters);
 
-    const resolveEventStyle = (ev: Event) => {
+    const resolveEventStyle = (ev: EventItem) => {
         let primaryColor = null;
 
         // 1. If event has tags, match to the category color (marker tags get their own colors)
@@ -302,8 +286,8 @@ export const MasterCalendar = () => {
 
                 {/* Unified Responsive Toolbar (Zero Horizontal Scroll on all resolutions) */}
                 <div style={{
-                    display: 'flex', 
-                    gap: '8px', 
+                    display: 'flex',
+                    gap: '8px',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     flexWrap: 'wrap',
@@ -490,12 +474,12 @@ export const MasterCalendar = () => {
                         padding: '100px 20px', textAlign: 'center', animation: 'fadeUp 0.4s ease both',
                     }}>
                         <div style={{
-                            width: '70px', height: '70px', borderRadius: '50%', background: 'var(--red-soft)',
+                            width: '70px', height: '70px', borderRadius: '50%', background: 'var(--bcss-red-soft)',
                             display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px',
                         }}>
                             <div className="loading-spinner" />
                         </div>
-                        <h3 style={{ fontSize: '1.3rem', fontFamily: 'var(--font-display)', fontWeight: 800, marginBottom: '8px', color: '#FFF' }}>
+                        <h3 style={{ fontSize: '1.3rem', fontFamily: 'var(--font-display)', fontWeight: 800, marginBottom: '8px', color: 'var(--text-main)' }}>
                             Loading Master Calendar...
                         </h3>
                     </div>
@@ -505,13 +489,13 @@ export const MasterCalendar = () => {
                         padding: '100px 20px', textAlign: 'center', animation: 'fadeUp 0.4s ease both',
                     }}>
                         <div style={{
-                            width: '80px', height: '80px', borderRadius: '50%', background: 'var(--red-soft)',
-                            border: '1px solid rgba(255,46,84,0.3)',
+                            width: '80px', height: '80px', borderRadius: '50%', background: 'var(--bcss-red-soft)',
+                            border: '1px solid rgba(217, 4, 41, 0.25)',
                             display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px',
                         }}>
-                            <CalIcon size={32} style={{ color: 'var(--red)' }} />
+                            <CalIcon size={32} style={{ color: 'var(--bcss-red)' }} />
                         </div>
-                        <h3 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', fontWeight: 800, marginBottom: '8px', color: '#FFF' }}>
+                        <h3 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', fontWeight: 800, marginBottom: '8px', color: 'var(--text-main)' }}>
                             {selectedCategories.length > 0 || followedOnly ? 'No matching events found' : 'No events scheduled'}
                         </h3>
                         <p style={{ color: 'var(--text-muted)', maxWidth: '400px', margin: '0 auto', fontSize: '0.95rem' }}>

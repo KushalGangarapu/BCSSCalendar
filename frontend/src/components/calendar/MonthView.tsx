@@ -1,10 +1,25 @@
+import type React from 'react';
 import { format, isSameMonth, startOfWeek, endOfWeek, endOfMonth, startOfMonth, addDays } from 'date-fns';
 import { Trash2, Edit3 } from 'lucide-react';
+import type { EventItem } from '../../context/DataContext';
 import { isEventOnDay, schoolDayKey, toSchoolTime } from '../../utils/timeUtils';
+
+interface MonthViewProps {
+    month: Date;
+    events: EventItem[];
+    hovered: EventItem | null;
+    setHovered: (ev: EventItem | null) => void;
+    onEventClick: (ev: EventItem) => void;
+    isAdmin: boolean;
+    handleDeleteEvent: (ev: EventItem) => void;
+    handleEditEvent?: (ev: EventItem) => void;
+    getEventStyle: (ev: EventItem) => React.CSSProperties;
+    isMobile: boolean;
+}
 
 export const MonthView = ({
     month, events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, handleEditEvent, getEventStyle, isMobile
-}: any) => {
+}: MonthViewProps) => {
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const mStart = startOfMonth(month);
 
@@ -18,7 +33,7 @@ export const MonthView = ({
             const d = day;
             const isThisMonth = isSameMonth(d, mStart);
             const isToday = format(d, 'yyyy-MM-dd') === schoolDayKey(new Date());
-            const dateMatch = events.filter((ev: any) => isEventOnDay(ev, d));
+            const dateMatch = events.filter((ev: EventItem) => isEventOnDay(ev, d));
 
             cells.push(
                 <div key={d.toString()} style={{
@@ -55,7 +70,7 @@ export const MonthView = ({
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, overflow: 'hidden', flex: 1 }}>
-                        {dateMatch.map((ev: any) => {
+                        {dateMatch.map((ev: EventItem) => {
                             const style = getEventStyle(ev);
                             return (
                                 <div key={ev.id} onClick={() => onEventClick(ev)} style={{

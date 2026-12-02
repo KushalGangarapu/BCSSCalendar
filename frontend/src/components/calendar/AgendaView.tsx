@@ -1,17 +1,30 @@
+import type React from 'react';
 import { format } from 'date-fns';
 import { Trash2, Clock, Calendar } from 'lucide-react';
+import type { EventItem } from '../../context/DataContext';
 import { formatEventTime, schoolDayKey } from '../../utils/timeUtils';
+
+interface AgendaViewProps {
+    events: EventItem[];
+    hovered: EventItem | null;
+    setHovered: (ev: EventItem | null) => void;
+    onEventClick: (ev: EventItem) => void;
+    isAdmin: boolean;
+    handleDeleteEvent: (ev: EventItem) => void;
+    handleEditEvent?: (ev: EventItem) => void;
+    getEventStyle: (ev: EventItem) => React.CSSProperties;
+}
 
 export const AgendaView = ({
     events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, getEventStyle
-}: any) => {
+}: AgendaViewProps) => {
 
-    const grouped: { [dateStr: string]: any[] } = {};
+    const grouped: { [dateStr: string]: EventItem[] } = {};
 
     const sortedEvents = [...events].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const todayStr = schoolDayKey(new Date());
 
-    sortedEvents.forEach((ev: any) => {
+    sortedEvents.forEach((ev: EventItem) => {
         const startKey = schoolDayKey(ev.date);
         if (!grouped[startKey]) grouped[startKey] = [];
         grouped[startKey].push(ev);
@@ -21,7 +34,7 @@ export const AgendaView = ({
             if (endKey !== startKey) {
                 if (startKey !== todayStr && todayStr >= startKey && todayStr <= endKey) {
                     if (!grouped[todayStr]) grouped[todayStr] = [];
-                    if (!grouped[todayStr].some((e: any) => e.id === ev.id)) {
+                    if (!grouped[todayStr].some((e: EventItem) => e.id === ev.id)) {
                         grouped[todayStr].push(ev);
                     }
                 }
@@ -79,7 +92,7 @@ export const AgendaView = ({
 
                                 {/* Events List */}
                                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                                    {dayEvents.map((ev: any) => {
+                                    {dayEvents.map((ev: EventItem) => {
                                         const style = getEventStyle(ev);
                                         return (
                                             <div 

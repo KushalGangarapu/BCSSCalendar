@@ -1,16 +1,19 @@
 import { Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../prismaClient';
 import { clearCache, getCache, setCache } from '../utils/cache';
 
-// Recurring series are identified the same way as in eventsController cascade
-// edits and the frontend's filterRecurringEvents: title + clubId + cadence.
-const seriesKey = (e: { title: string; clubId: string | null; recurring: string | null }) =>
-    `${e.title.trim().toLowerCase()}|${e.clubId ?? 'none'}|${e.recurring}`;
+// Recurring series are identified by seriesId when present, falling back to
+// title + clubId + cadence for legacy rows where seriesId is null.
+const seriesKey = (e: { seriesId?: string | null; title: string; clubId: string | null; recurring: string | null }) =>
+    e.seriesId
+        ? `series:${e.seriesId}`
+        : `${e.title.trim().toLowerCase()}|${e.clubId ?? 'none'}|${e.recurring}`;
 
 // Counts upcoming events with each recurring series counting once, so a weekly
 // series with 40 future occurrences reads as 1 — matching the deduplicated
 // list views on the frontend.
-const countDistinctSeries = <T extends { title: string; clubId: string | null; recurring: string | null }>(events: T[]): number => {
+const countDistinctSeries = <T extends { seriesId?: string | null; title: string; clubId: string | null; recurring: string | null }>(events: T[]): number => {
     const seenSeries = new Set<string>();
     let count = 0;
     for (const e of events) {
@@ -26,9 +29,99 @@ const countUpcomingEvents = async (now: Date): Promise<number> => {
         where: {
             OR: [{ date: { gte: now } }, { endDate: { gte: now } }],
         },
-        select: { title: true, clubId: true, recurring: true },
+        select: { seriesId: true, title: true, clubId: true, recurring: true },
     });
     return countDistinctSeries(upcoming);
+};
+
+type NormalizeResult = { ok: true; value: string | null } | { ok: false; error: string };
+
+const isValidHttpUrl = (value: string): boolean => {
+    try {
+        const parsed = new URL(value);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+        return false;
+    }
+};
+
+const normalizeInstagramLink = (raw: unknown): NormalizeResult => {
+    if (raw === undefined || raw === null) return { ok: true, value: null };
+    if (typeof raw !== 'string') return { ok: false, error: 'Instagram link must be a string' };
+
+    const cleaned = raw.trim().replace(/\s*\(instagram\)\s*$/i, '').trim();
+    if (!cleaned) return { ok: true, value: null };
+
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned)) {
+        if (!isValidHttpUrl(cleaned)) {
+            return { ok: false, error: 'Instagram URL must use http or https' };
+        }
+        return { ok: true, value: cleaned };
+    }
+
+    if (/^(?:www\.)?instagram\.com\/\S+$/i.test(cleaned)) {
+        const candidate = `https://${cleaned}`;
+        if (!isValidHttpUrl(candidate)) {
+            return { ok: false, error: 'Invalid Instagram URL' };
+        }
+        return { ok: true, value: candidate };
+    }
+
+    const handle = cleaned.replace(/^@+/, '');
+    if (/^[a-zA-Z0-9._]{1,64}$/.test(handle)) {
+        return { ok: true, value: `https://instagram.com/${handle}` };
+    }
+
+    return { ok: false, error: 'Invalid Instagram handle or URL' };
+};
+
+const normalizeDiscordLink = (raw: unknown): NormalizeResult => {
+    if (raw === undefined || raw === null) return { ok: true, value: null };
+    if (typeof raw !== 'string') return { ok: false, error: 'Discord link must be a string' };
+
+    const cleaned = raw.trim().replace(/\s*\(discord\)\s*$/i, '').trim();
+    if (!cleaned) return { ok: true, value: null };
+
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned)) {
+        if (!isValidHttpUrl(cleaned)) {
+            return { ok: false, error: 'Discord URL must use http or https' };
+        }
+        return { ok: true, value: cleaned };
+    }
+
+    if (/^(?:www\.)?discord(?:app)?\.(?:gg|com)\/\S+$/i.test(cleaned)) {
+        const candidate = `https://${cleaned}`;
+        if (!isValidHttpUrl(candidate)) {
+            return { ok: false, error: 'Invalid Discord URL' };
+        }
+        return { ok: true, value: candidate };
+    }
+
+    if (/^[a-zA-Z0-9-]{2,32}$/.test(cleaned)) {
+        return { ok: true, value: `https://discord.gg/${cleaned}` };
+    }
+
+    return { ok: false, error: 'Invalid Discord invite or URL' };
+};
+
+const normalizeImageUrl = (raw: unknown): NormalizeResult => {
+    if (raw === undefined || raw === null) return { ok: true, value: null };
+    if (typeof raw !== 'string') return { ok: false, error: 'Image URL must be a string' };
+
+    const trimmed = raw.trim();
+    if (!trimmed) return { ok: true, value: null };
+
+    if (!isValidHttpUrl(trimmed)) {
+        return { ok: false, error: 'Image URL must be a valid http or https URL' };
+    }
+    return { ok: true, value: trimmed };
+};
+
+const isValidCategoryColor = (color: unknown): color is string => {
+    if (typeof color !== 'string') return false;
+    const trimmed = color.trim();
+    return /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(trimmed)
+        || /^var\(--bcss-[a-z0-9-]+\)$/i.test(trimmed);
 };
 
 export const getClubs = async (req: Request, res: Response) => {
@@ -78,26 +171,37 @@ export const getClubById = async (req: Request, res: Response) => {
 
 export const createClub = async (req: Request, res: Response) => {
     try {
-        const { name, category, description, instagram, discord, imageUrl, isFeatured } = req.body;
-        if (!name || !category || !description) {
+        const { name, category, description, instagram, discord, imageUrl, isFeatured } = req.body ?? {};
+        if (typeof name !== 'string' || !name.trim() || typeof category !== 'string' || !category.trim() || typeof description !== 'string' || !description.trim()) {
             return res.status(400).json({ error: 'Name, category, and description are required' });
         }
 
+        const instagramResult = normalizeInstagramLink(instagram);
+        if (!instagramResult.ok) return res.status(400).json({ error: instagramResult.error });
+
+        const discordResult = normalizeDiscordLink(discord);
+        if (!discordResult.ok) return res.status(400).json({ error: discordResult.error });
+
+        const imageUrlResult = normalizeImageUrl(imageUrl);
+        if (!imageUrlResult.ok) return res.status(400).json({ error: imageUrlResult.error });
+
+        const trimmedCategory = category.trim();
+
         // Ensure category exists
         await prisma.category.upsert({
-            where: { name: category },
+            where: { name: trimmedCategory },
             update: {},
-            create: { name: category }
+            create: { name: trimmedCategory }
         });
 
         const club = await prisma.club.create({
-            data: { 
-                name, 
-                category, 
-                description, 
-                instagram: instagram || null, 
-                discord: discord || null, 
-                imageUrl: imageUrl || null,
+            data: {
+                name: name.trim(),
+                category: trimmedCategory,
+                description: description.trim(),
+                instagram: instagramResult.value,
+                discord: discordResult.value,
+                imageUrl: imageUrlResult.value,
                 isFeatured: Boolean(isFeatured)
             },
         });
@@ -114,25 +218,55 @@ export const createClub = async (req: Request, res: Response) => {
 export const updateClub = async (req: Request, res: Response) => {
     try {
         const id = req.params.id as string;
-        const { name, category, description, instagram, discord, imageUrl, isFeatured } = req.body;
+        const { name, category, description, instagram, discord, imageUrl, isFeatured } = req.body ?? {};
 
-        if (category) {
-            // Ensure category exists
-            await prisma.category.upsert({
-                where: { name: category },
-                update: {},
-                create: { name: category }
-            });
+        const updateData: Prisma.ClubUpdateInput = {};
+
+        if (name !== undefined) {
+            if (typeof name !== 'string' || !name.trim()) {
+                return res.status(400).json({ error: 'Club name cannot be empty' });
+            }
+            updateData.name = name.trim();
         }
 
-        const updateData: any = {
-            name: name as string,
-            category: category as string,
-            description: description as string,
-            instagram: (instagram as string) || null,
-            discord: (discord as string) || null,
-            imageUrl: (imageUrl as string) || null,
-        };
+        if (category !== undefined) {
+            if (typeof category !== 'string' || !category.trim()) {
+                return res.status(400).json({ error: 'Category cannot be empty' });
+            }
+            const trimmedCategory = category.trim();
+            await prisma.category.upsert({
+                where: { name: trimmedCategory },
+                update: {},
+                create: { name: trimmedCategory }
+            });
+            updateData.category = trimmedCategory;
+        }
+
+        if (description !== undefined) {
+            if (typeof description !== 'string' || !description.trim()) {
+                return res.status(400).json({ error: 'Description cannot be empty' });
+            }
+            updateData.description = description.trim();
+        }
+
+        if (instagram !== undefined) {
+            const instagramResult = normalizeInstagramLink(instagram);
+            if (!instagramResult.ok) return res.status(400).json({ error: instagramResult.error });
+            updateData.instagram = instagramResult.value;
+        }
+
+        if (discord !== undefined) {
+            const discordResult = normalizeDiscordLink(discord);
+            if (!discordResult.ok) return res.status(400).json({ error: discordResult.error });
+            updateData.discord = discordResult.value;
+        }
+
+        if (imageUrl !== undefined) {
+            const imageUrlResult = normalizeImageUrl(imageUrl);
+            if (!imageUrlResult.ok) return res.status(400).json({ error: imageUrlResult.error });
+            updateData.imageUrl = imageUrlResult.value;
+        }
+
         if (typeof isFeatured === 'boolean') {
             updateData.isFeatured = isFeatured;
         }
@@ -145,6 +279,7 @@ export const updateClub = async (req: Request, res: Response) => {
         res.json(club);
     } catch (error: any) {
         if (error.code === 'P2025') return res.status(404).json({ error: 'Club not found' });
+        if (error.code === 'P2002') return res.status(409).json({ error: 'A club with that name already exists' });
         res.status(500).json({ error: 'Failed to update club' });
     }
 };
@@ -202,16 +337,45 @@ export const getCategories = async (req: Request, res: Response) => {
 export const deleteCategory = async (req: Request, res: Response) => {
     try {
         const categoryName = decodeURIComponent(req.params.name as string);
-        const clubs = await prisma.club.findMany({ where: { category: categoryName } });
-        const clubIds = clubs.map(c => c.id);
 
-        await prisma.event.deleteMany({ where: { clubId: { in: clubIds } } });
-        await prisma.club.deleteMany({ where: { category: categoryName } });
-        await prisma.category.delete({ where: { name: categoryName } });
+        await prisma.$transaction(async (tx) => {
+            const clubs = await tx.club.findMany({
+                where: { category: categoryName },
+                select: { id: true },
+            });
+            const clubIds = clubs.map(c => c.id);
+
+            if (clubIds.length > 0) {
+                await tx.event.deleteMany({ where: { clubId: { in: clubIds } } });
+            }
+
+            // Strip the deleted category tag from school-wide (and any remaining) events
+            const taggedEvents = await tx.event.findMany({
+                where: { tags: { has: categoryName } },
+                select: { id: true, tags: true },
+            });
+            if (taggedEvents.length > 0) {
+                await Promise.all(
+                    taggedEvents.map(ev =>
+                        tx.event.update({
+                            where: { id: ev.id },
+                            data: { tags: ev.tags.filter(t => t !== categoryName) },
+                        })
+                    )
+                );
+            }
+
+            await tx.club.deleteMany({ where: { category: categoryName } });
+            await tx.category.delete({ where: { name: categoryName } });
+        });
+
         clearCache();
-
         res.json({ message: 'Category deleted' });
-    } catch (error) {
+    } catch (error: any) {
+        if (error?.code === 'P2025') {
+            return res.status(404).json({ error: 'Category not found' });
+        }
+        console.error('Error deleting category:', error);
         res.status(500).json({ error: 'Failed to delete category' });
     }
 };
@@ -219,20 +383,27 @@ export const deleteCategory = async (req: Request, res: Response) => {
 export const updateCategoryColor = async (req: Request, res: Response) => {
     try {
         const categoryName = decodeURIComponent(req.params.name as string);
-        const { color } = req.body;
+        const { color } = req.body ?? {};
 
         if (!color) {
             return res.status(400).json({ error: 'Color is required' });
         }
 
+        if (!isValidCategoryColor(color)) {
+            return res.status(400).json({ error: 'Invalid color format. Use a hex color (#RGB/#RRGGBB/#RRGGBBAA) or var(--bcss-...)' });
+        }
+
         const category = await prisma.category.update({
             where: { name: categoryName },
-            data: { color }
+            data: { color: color.trim() }
         });
         clearCache();
 
         res.json(category);
-    } catch (error) {
+    } catch (error: any) {
+        if (error?.code === 'P2025') {
+            return res.status(404).json({ error: 'Category not found' });
+        }
         res.status(500).json({ error: 'Failed to update category color' });
     }
 };
@@ -273,23 +444,6 @@ export const incrementVisits = async (req: Request, res: Response) => {
             });
         }
         res.json({ message: 'Visits incremented' });
-    } catch (error) {
-        res.status(500).json({ error: 'Failed to update metrics' });
-    }
-};
-
-export const incrementSignups = async (req: Request, res: Response) => {
-    try {
-        const metrics = await prisma.metrics.findFirst();
-        if (!metrics) {
-            await prisma.metrics.create({ data: { activeUsers: 0, portalSignups: 1 } });
-        } else {
-            await prisma.metrics.update({
-                where: { id: metrics.id },
-                data: { portalSignups: { increment: 1 } },
-            });
-        }
-        res.json({ message: 'Signups incremented' });
     } catch (error) {
         res.status(500).json({ error: 'Failed to update metrics' });
     }

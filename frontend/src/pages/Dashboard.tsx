@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Eye, Calendar, Users, ArrowRight, Heart, Star, Clock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
@@ -6,21 +6,23 @@ import { isEventLive, isAllDayEvent, formatEventTime, getTagPillColor, endOfScho
 import { SkeletonClubCard, SkeletonEventItem } from '../components/Skeleton';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { useAppData } from '../context/DataContext';
+import { useAppData } from '../hooks/useAppData';
+import type { EventItem } from '../context/DataContext';
 import { filterRecurringEvents } from '../utils/recurringUtils';
 
 export const Dashboard = () => {
     usePageTitle('Dashboard');
     const { events, clubs, categories, metrics, loading } = useAppData();
     const [followedOnly, setFollowedOnly] = useState(false);
-    const [followedClubIds, setFollowedClubIds] = useState<string[]>([]);
+    const [followedClubIds] = useState<string[]>(() => {
+        try {
+            return JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
+        } catch {
+            return [];
+        }
+    });
     const navigate = useNavigate();
     const isMobile = useIsMobile();
-
-    useEffect(() => {
-        const followed = JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
-        setFollowedClubIds(followed);
-    }, []);
 
     const now = new Date();
     const upcomingEvents = filterRecurringEvents(events).filter(e => {
@@ -43,7 +45,7 @@ export const Dashboard = () => {
         return matched?.color || 'var(--bcss-red)';
     };
 
-    const getEventCategoryColor = (event: any) => {
+    const getEventCategoryColor = (event: EventItem) => {
         if (event.tags && event.tags.length > 0) {
             for (const tag of event.tags) {
                 if (tag.toLowerCase().trim() === 'school event') continue;

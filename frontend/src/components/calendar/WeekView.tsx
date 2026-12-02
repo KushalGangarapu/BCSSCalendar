@@ -1,10 +1,25 @@
+import type React from 'react';
 import { format, startOfWeek, endOfWeek, addDays } from 'date-fns';
 import { Trash2, Clock } from 'lucide-react';
+import type { EventItem } from '../../context/DataContext';
 import { isEventOnDay, formatEventTime, schoolDayKey, toSchoolTime } from '../../utils/timeUtils';
+
+interface WeekViewProps {
+    month: Date;
+    events: EventItem[];
+    hovered: EventItem | null;
+    setHovered: (ev: EventItem | null) => void;
+    onEventClick: (ev: EventItem) => void;
+    isAdmin: boolean;
+    handleDeleteEvent: (ev: EventItem) => void;
+    handleEditEvent?: (ev: EventItem) => void;
+    getEventStyle: (ev: EventItem) => React.CSSProperties;
+    isMobile: boolean;
+}
 
 export const WeekView = ({
     month, events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, getEventStyle, isMobile
-}: any) => {
+}: WeekViewProps) => {
     const start = startOfWeek(month);
     const end = endOfWeek(month);
     const days = [];
@@ -42,7 +57,7 @@ export const WeekView = ({
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', minHeight: isMobile ? '320px' : '420px', width: '100%' }}>
                     {days.map((day, i) => {
                         const isToday = format(day, 'yyyy-MM-dd') === schoolDayKey(new Date());
-                        const dateMatch = events.filter((ev: any) => isEventOnDay(ev, day));
+                        const dateMatch = events.filter((ev: EventItem) => isEventOnDay(ev, day));
                         return (
                             <div key={i} style={{
                                 padding: isMobile ? '6px 3px' : '12px 8px', 
@@ -54,7 +69,7 @@ export const WeekView = ({
                                 minWidth: 0, 
                                 overflow: 'hidden'
                             }}>
-                                {dateMatch.map((ev: any) => {
+                                {dateMatch.map((ev: EventItem) => {
                                     return (
                                         <div key={ev.id} onClick={() => onEventClick(ev)} style={{
                                             position: 'relative', borderRadius: 'var(--radius-md)',

@@ -7,7 +7,43 @@ export interface BaseEvent {
     endDate?: string | Date | null;
     clubId?: string | null;
     recurring?: string | null;
-    [key: string]: any;
+    seriesId?: string | null;
+}
+
+/**
+ * Returns a canonical key identifying a recurring series.
+ * Prefers `seriesId` when present, falling back to `title + clubId + recurring`
+ * for legacy rows that predate `seriesId`.
+ */
+export function getRecurringSeriesKey(
+    ev: Pick<BaseEvent, 'title' | 'clubId' | 'recurring' | 'seriesId'>
+): string {
+    if (ev.seriesId) {
+        return `series:${ev.seriesId}`;
+    }
+    return `legacy:${ev.title.trim().toLowerCase()}|${ev.clubId || 'none'}|${ev.recurring || ''}`;
+}
+
+/**
+ * Checks whether two recurring events belong to the same recurring series,
+ * matching by `seriesId` first when present and falling back to legacy fields.
+ */
+export function isSameRecurringSeries(
+    a: Pick<BaseEvent, 'title' | 'clubId' | 'recurring' | 'seriesId'>,
+    b: Pick<BaseEvent, 'title' | 'clubId' | 'recurring' | 'seriesId'>
+): boolean {
+    if (!a.recurring || !b.recurring) return false;
+    if (a.seriesId && b.seriesId) {
+        return a.seriesId === b.seriesId;
+    }
+    if (a.seriesId || b.seriesId) {
+        return false;
+    }
+    return (
+        a.title.trim().toLowerCase() === b.title.trim().toLowerCase() &&
+        (a.clubId || null) === (b.clubId || null) &&
+        a.recurring === b.recurring
+    );
 }
 
 /**
@@ -46,7 +82,7 @@ export function filterRecurringEvents<T extends BaseEvent>(events: T[]): T[] {
             return true;
         }
 
-        const seriesKey = `${ev.title.trim().toLowerCase()}_${ev.clubId || 'none'}`;
+        const seriesKey = getRecurringSeriesKey(ev);
         if (seenRecurringSeries.has(seriesKey)) {
             return false;
         }

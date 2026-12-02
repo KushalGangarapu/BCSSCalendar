@@ -1,37 +1,47 @@
 import { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 
+interface BeforeInstallPromptEvent extends Event {
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+interface NavigatorWithPwa extends Navigator {
+    standalone?: boolean;
+    getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
+}
+
 export const PwaInstallBanner = () => {
-    const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+    const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
     const [isVisible, setIsVisible] = useState(false);
 
     useEffect(() => {
         const checkStandalone = () => {
-            const isStandalone = 
+            const nav = window.navigator as NavigatorWithPwa;
+            const isStandalone =
                 window.matchMedia('(display-mode: standalone)').matches ||
                 window.matchMedia('(display-mode: minimal-ui)').matches ||
                 window.matchMedia('(display-mode: fullscreen)').matches ||
-                (window.navigator as any).standalone === true ||
+                nav.standalone === true ||
                 document.referrer.includes('android-app://');
             return isStandalone;
         };
 
         // 1. If running inside standalone PWA window, never show the banner
         if (checkStandalone()) {
-            setIsVisible(false);
             return;
         }
 
         // 2. If user already explicitly dismissed the banner, don't show
         if (localStorage.getItem('bcss_pwa_dismissed') === 'true') {
-            setIsVisible(false);
             return;
         }
 
         // 3. Browser-level check for installed apps (supported in modern Chrome / Edge)
-        if ('getInstalledRelatedApps' in navigator) {
-            (navigator as any).getInstalledRelatedApps()
-                .then((relatedApps: any[]) => {
+        const nav = navigator as NavigatorWithPwa;
+        if (typeof nav.getInstalledRelatedApps === 'function') {
+            nav.getInstalledRelatedApps()
+                .then((relatedApps) => {
                     if (relatedApps && relatedApps.length > 0) {
                         setIsVisible(false);
                     }
@@ -39,7 +49,7 @@ export const PwaInstallBanner = () => {
                 .catch(() => {});
         }
 
-        const promptHandler = (e: any) => {
+        const promptHandler = (e: Event) => {
             // If already in standalone or user dismissed, ignore
             if (checkStandalone()) return;
             if (localStorage.getItem('bcss_pwa_dismissed') === 'true') return;
@@ -49,7 +59,7 @@ export const PwaInstallBanner = () => {
             localStorage.removeItem('bcss_pwa_installed');
 
             e.preventDefault();
-            setDeferredPrompt(e);
+            setDeferredPrompt(e as BeforeInstallPromptEvent);
             setIsVisible(true);
         };
 

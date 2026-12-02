@@ -1,20 +1,22 @@
 import { useState, useEffect } from 'react';
 import { X, Edit3, Save } from 'lucide-react';
 import { format } from 'date-fns';
-import { useToast } from '../Toast';
-import { invalidateCache } from '../../utils/apiCache';
+import { useToast } from '../../hooks/useToast';
 import { DescriptionEditor } from '../common/DescriptionEditor';
+import { TimeInput } from '../common/TimeInput';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import type { EventItem, ClubItem, CategoryItem } from '../../context/DataContext';
 import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, toSchoolTime, fromSchoolTime } from '../../utils/timeUtils';
+import { isValidHHmm, addMinutesToTime, DURATION_OPTIONS } from '../../utils/timeInputUtils';
 
 type ScheduleMode = 'timed' | 'allDay' | 'observance' | 'holiday';
 
 interface EditEventModalProps {
-    event: any;
+    event: EventItem | null;
     onClose: () => void;
     onSaveSuccess: () => void;
-    clubs: any[];
-    categories: { name: string; color: string }[];
+    clubs: ClubItem[];
+    categories: CategoryItem[];
 }
 
 export const EditEventModal = ({
@@ -35,7 +37,7 @@ export const EditEventModal = ({
     const [timeStr, setTimeStr] = useState('09:00');
     const [hasEndDate, setHasEndDate] = useState(false);
     const [endDateStr, setEndDateStr] = useState('');
-    const [endTimeStr, setEndTimeStr] = useState('17:00');
+    const [endTimeStr, setEndTimeStr] = useState('');
     const [description, setDescription] = useState('');
     const [selectedTags, setSelectedTags] = useState<string[]>([]);
     const [recurring, setRecurring] = useState<string>('');
@@ -76,20 +78,19 @@ export const EditEventModal = ({
         if (parsedEnd) {
             const endHours = parsedEnd.getHours();
             const endMinutes = parsedEnd.getMinutes();
-            const isEndTimeSpecific = endHours !== 0 || endMinutes !== 0;
+            const isEndTimeSpecific = (endHours !== 0 || endMinutes !== 0) && !(endHours === 23 && endMinutes === 59);
             const sameDay = startDayStr === endDayStr;
 
-            if (isEndTimeSpecific) {
-                setEndTimeStr(`${String(endHours).padStart(2, '0')}:${String(endMinutes).padStart(2, '0')}`);
-            }
+            setEndTimeStr(mode === 'timed' && isEndTimeSpecific
+                ? `${String(endHours).padStart(2, '0')}:${String(endMinutes).padStart(2, '0')}`
+                : '');
 
-            // Non-timed modes: the same-day end (17:00 / 23:59) is implicit — only multi-day shows the end date field
-            const showEndDate = mode === 'timed' ? (!sameDay || isEndTimeSpecific) : !sameDay;
-            setHasEndDate(showEndDate);
-            setEndDateStr(showEndDate ? endDayStr : '');
+            setHasEndDate(!sameDay);
+            setEndDateStr(!sameDay ? endDayStr : '');
         } else {
             setHasEndDate(false);
             setEndDateStr('');
+            setEndTimeStr('');
         }
 
         setRecurrenceEndDate('');
@@ -126,6 +127,15 @@ export const EditEventModal = ({
             return;
         }
 
+        if (scheduleMode === 'timed' && !isValidHHmm(timeStr)) {
+            toast('Please enter a valid start time', 'error');
+            return;
+        }
+        if (scheduleMode === 'timed' && endTimeStr && !isValidHHmm(endTimeStr)) {
+            toast('Please enter a valid end time', 'error');
+            return;
+        }
+
         setSubmitting(true);
 
         try {
@@ -135,13 +145,23 @@ export const EditEventModal = ({
             const startDt = fromSchoolTime(startIso);
 
             let endDt: Date | null = null;
+            const targetEndDay = (hasEndDate && endDateStr) ? endDateStr : dateStr;
             if (scheduleMode === 'allDay') {
-                const targetEndDay = (hasEndDate && endDateStr) ? endDateStr : dateStr;
                 endDt = fromSchoolTime(`${targetEndDay}T17:00:00`);
-            } else if (hasEndDate) {
-                const targetEndDay = endDateStr || dateStr;
-                const endIso = scheduleMode === 'timed' ? `${targetEndDay}T${endTimeStr}:00` : `${targetEndDay}T23:59:59`;
-                endDt = fromSchoolTime(endIso);
+            } else if (scheduleMode === 'timed') {
+                if (endTimeStr) {
+                    endDt = fromSchoolTime(`${targetEndDay}T${endTimeStr}:00`);
+                } else if (hasEndDate && endDateStr) {
+                    endDt = fromSchoolTime(`${targetEndDay}T23:59:59`);
+                }
+            } else if (hasEndDate && endDateStr) {
+                endDt = fromSchoolTime(`${targetEndDay}T23:59:59`);
+            }
+
+            if (endDt && endDt < startDt) {
+                toast('End date/time must be on or after the start date/time', 'error');
+                setSubmitting(false);
+                return;
             }
 
             const finalTags = selectedTags.filter(t => !MARKER_TAGS.includes(t));
@@ -174,7 +194,6 @@ export const EditEventModal = ({
             });
 
             if (res.ok) {
-                invalidateCache();
                 toast('Event updated successfully!', 'success');
                 onSaveSuccess();
                 onClose();
@@ -284,12 +303,11 @@ export const EditEventModal = ({
                             <div>
                                 <label className="label">{scheduleMode === 'timed' ? 'Start Time *' : 'Hours'}</label>
                                 {scheduleMode === 'timed' ? (
-                                    <input
-                                        type="time"
-                                        className="input"
+                                    <TimeInput
                                         value={timeStr}
-                                        onChange={e => setTimeStr(e.target.value)}
+                                        onChange={setTimeStr}
                                         required
+                                        ariaLabel="Start Time"
                                     />
                                 ) : (
                                     <div className="input" style={{ color: 'var(--text-muted)', cursor: 'default', background: 'var(--bg-secondary)' }}>
@@ -298,6 +316,49 @@ export const EditEventModal = ({
                                 )}
                             </div>
                         </div>
+                        {scheduleMode === 'timed' && (
+                            <div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
+                                    <label className="label" style={{ marginBottom: 0 }}>End Time (Optional)</label>
+                                    {isValidHHmm(timeStr) && (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            {DURATION_OPTIONS.map(opt => {
+                                                const target = addMinutesToTime(timeStr, opt.minutes);
+                                                if (!target) return null;
+                                                const active = endTimeStr === target;
+                                                return (
+                                                    <button
+                                                        key={opt.label}
+                                                        type="button"
+                                                        onClick={() => setEndTimeStr(target)}
+                                                        style={{
+                                                            background: active ? 'var(--bcss-red-soft)' : 'var(--bg-secondary)',
+                                                            border: active ? '1px solid var(--bcss-red)' : '1px solid var(--border)',
+                                                            color: active ? 'var(--bcss-red)' : 'var(--text-secondary)',
+                                                            fontSize: '0.72rem',
+                                                            fontWeight: 700,
+                                                            padding: '2px 8px',
+                                                            borderRadius: 'var(--radius-pill)',
+                                                            cursor: 'pointer',
+                                                        }}
+                                                    >
+                                                        {opt.label}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                                <TimeInput
+                                    value={endTimeStr}
+                                    onChange={setEndTimeStr}
+                                    referenceStartTime={timeStr}
+                                    allowClear
+                                    placeholder="Optional (e.g. 4:30)"
+                                    ariaLabel="End Time"
+                                />
+                            </div>
+                        )}
                     </div>
 
                     <div>
@@ -305,29 +366,24 @@ export const EditEventModal = ({
                             <input
                                 type="checkbox"
                                 checked={hasEndDate}
-                                onChange={e => setHasEndDate(e.target.checked)}
+                                onChange={e => {
+                                    setHasEndDate(e.target.checked);
+                                    if (!e.target.checked) setEndDateStr('');
+                                }}
                                 style={{ accentColor: 'var(--bcss-red)', cursor: 'pointer' }}
                             />
-                            {scheduleMode === 'timed' ? 'Multi-Day or Custom End Time' : 'Multi-Day Event'}
+                            Multi-day event (different end date)
                         </label>
 
                         {hasEndDate && (
-                            <div style={{ display: 'grid', gridTemplateColumns: (scheduleMode === 'timed' && !isMobile) ? '1fr 1fr' : '1fr', gap: '10px', marginTop: '6px' }}>
-                                <input
-                                    type="date"
-                                    className="input"
-                                    value={endDateStr}
-                                    onChange={e => setEndDateStr(e.target.value)}
-                                />
-                                {scheduleMode === 'timed' && (
-                                    <input
-                                        type="time"
-                                        className="input"
-                                        value={endTimeStr}
-                                        onChange={e => setEndTimeStr(e.target.value)}
-                                    />
-                                )}
-                            </div>
+                            <input
+                                type="date"
+                                className="input"
+                                value={endDateStr}
+                                min={dateStr || undefined}
+                                onChange={e => setEndDateStr(e.target.value)}
+                                required
+                            />
                         )}
                     </div>
 
@@ -370,11 +426,11 @@ export const EditEventModal = ({
                                         className="pill"
                                         style={{
                                             cursor: 'pointer',
-                                            border: selected ? '1px solid transparent' : '1px solid var(--border)',
+                                            border: selected ? '1px solid transparent' : '1px solid var(--border-strong)',
                                             padding: '6px 14px',
                                             fontSize: '0.75rem',
-                                            background: selected ? cat.color : 'rgba(255,255,255,0.05)',
-                                            color: selected ? '#fff' : 'var(--text-secondary)',
+                                            background: selected ? cat.color : 'var(--bg-secondary)',
+                                            color: selected ? '#fff' : 'var(--text-main)',
                                             transition: 'all 0.15s ease',
                                         }}
                                     >

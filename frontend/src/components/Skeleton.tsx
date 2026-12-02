@@ -58,7 +58,7 @@ export const SkeletonEventItem = () => (
         alignItems: 'center',
         gap: '16px',
         padding: '14px 18px',
-        borderLeft: '4px solid rgba(255,255,255,0.1)',
+        borderLeft: '4px solid var(--border-strong)',
     }}>
         <SkeletonLine width="52px" height="52px" borderRadius="var(--radius-md)" />
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '8px' }}>

@@ -3,18 +3,24 @@ import { format, isSameDay } from 'date-fns';
 import { X, Clock, ExternalLink, Calendar, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { generateGoogleCalendarUrl, getAppleCalendarUrl } from '../../utils/calendarExport';
-import { useAppData } from '../../context/DataContext';
+import { useAppData } from '../../hooks/useAppData';
+import type { EventItem } from '../../context/DataContext';
+import { isSameRecurringSeries } from '../../utils/recurringUtils';
 import { isAllDayEvent, isNoSchoolEvent, getTagPillColor, toSchoolTime } from '../../utils/timeUtils';
 import { RichDescription } from '../common/RichDescription';
 import { useIsMobile } from '../../hooks/useIsMobile';
 
+interface ModalEvent extends EventItem {
+    recurrenceEndDate?: string | Date | null;
+}
+
 interface EventDetailModalProps {
-    event: any;
+    event: ModalEvent | null;
     onClose: () => void;
     categories?: { name: string, color: string }[];
     categoryColor?: string;
     isAdmin?: boolean;
-    onEditEvent?: (event: any) => void;
+    onEditEvent?: (event: ModalEvent) => void;
 }
 
 export const EventDetailModal = ({ event, onClose, categories = [], categoryColor, isAdmin, onEditEvent }: EventDetailModalProps) => {
@@ -31,8 +37,8 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
 
     const recurrenceEndDate = event.recurrenceEndDate || (() => {
         if (!event.recurring || !Array.isArray(allEvents)) return null;
-        const series = allEvents
-            .filter(e => e.title?.trim().toLowerCase() === event.title?.trim().toLowerCase() && (e.clubId || null) === (event.clubId || null) && e.recurring)
+        const series = (allEvents as ModalEvent[])
+            .filter(e => isSameRecurringSeries(e, event))
             .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         const lastInSeries = series[series.length - 1];
         return lastInSeries ? (lastInSeries.endDate || lastInSeries.date) : null;

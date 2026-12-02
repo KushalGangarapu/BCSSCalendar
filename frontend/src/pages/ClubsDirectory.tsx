@@ -1,28 +1,30 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Heart, Filter, ChevronDown, ChevronUp } from 'lucide-react';
+import { Search, Heart, Filter, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { SkeletonClubCard } from '../components/Skeleton';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { useAppData } from '../context/DataContext';
+import { useAppData } from '../hooks/useAppData';
 import { MARKER_TAGS } from '../utils/timeUtils';
+import { rankAndFilter } from '../utils/searchUtils';
 
 export const ClubsDirectory = () => {
     usePageTitle('Clubs Directory');
     const { clubs, categories, loading } = useAppData();
     const [activeCategory, setActiveCategory] = useState<string>('All');
     const [searchQuery, setSearchQuery] = useState('');
-    const [followedClubIds, setFollowedClubIds] = useState<string[]>([]);
+    const [followedClubIds, setFollowedClubIds] = useState<string[]>(() => {
+        try {
+            return JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
+        } catch {
+            return [];
+        }
+    });
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const isMobile = useIsMobile();
-
-    useEffect(() => {
-        const followed = JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
-        setFollowedClubIds(followed);
-    }, []);
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent | TouchEvent) => {
@@ -50,13 +52,17 @@ export const ClubsDirectory = () => {
         localStorage.setItem('bcss_followed_clubs', JSON.stringify(updated));
     };
 
-    const filteredClubs = [...clubs]
+    const categoryFilteredClubs = [...clubs]
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
-        .filter(club => {
-            const matchesCategory = activeCategory === 'All' || club.category === activeCategory;
-            const matchesSearch = club.name.toLowerCase().includes(searchQuery.toLowerCase());
-            return matchesCategory && matchesSearch;
-        });
+        .filter(club => activeCategory === 'All' || club.category === activeCategory);
+
+    const filteredClubs = rankAndFilter(categoryFilteredClubs, searchQuery, club => [
+        { text: club.name, weight: 5 },
+        { text: club.category, weight: 3 },
+        { text: club.description, weight: 1.5 },
+        { text: club.instagram, weight: 1.5 },
+        { text: club.discord, weight: 1.5 },
+    ]);
 
     return (
         <div style={{ animation: 'fadeUp 0.4s ease both' }}>
@@ -79,15 +85,36 @@ export const ClubsDirectory = () => {
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
                     {/* Search Input */}
                     <div style={{ flex: 1, minWidth: isMobile ? '100%' : '260px', position: 'relative' }}>
-                        <Search size={18} style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                        <Search size={18} style={{ position: 'absolute', left: '16px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
                         <input
                             className="input"
                             type="text"
-                            placeholder="Search by club name..."
+                            placeholder="Search clubs by name, category, or interest..."
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
-                            style={{ paddingLeft: '44px', height: '42px' }}
+                            style={{ paddingLeft: '44px', paddingRight: searchQuery ? '38px' : '16px', height: '42px' }}
                         />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQuery('')}
+                                aria-label="Clear club search"
+                                style={{
+                                    position: 'absolute',
+                                    right: '10px',
+                                    top: '50%',
+                                    transform: 'translateY(-50%)',
+                                    background: 'none',
+                                    border: 'none',
+                                    color: 'var(--text-muted)',
+                                    cursor: 'pointer',
+                                    padding: '4px',
+                                    display: 'flex',
+                                }}
+                            >
+                                <X size={16} />
+                            </button>
+                        )}
                     </div>
 
                     {/* Category Dropdown Filter matching exact UI design */}
@@ -363,8 +390,18 @@ export const ClubsDirectory = () => {
                             No clubs found
                         </h3>
                         <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>
-                            Try a different name or category filter.
+                            Try a different keyword, interest, or category filter.
                         </p>
+                        {(searchQuery || activeCategory !== 'All') && (
+                            <button
+                                type="button"
+                                onClick={() => { setSearchQuery(''); setActiveCategory('All'); }}
+                                className="btn btn-outline"
+                                style={{ marginTop: '14px', fontSize: '0.85rem', padding: '8px 18px' }}
+                            >
+                                Clear search &amp; filters
+                            </button>
+                        )}
                     </div>
                 )}
             </div>

@@ -6,8 +6,15 @@ import { Helmet } from 'react-helmet-async';
 import { SkeletonClubDetail } from '../components/Skeleton';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
-import { useAppData } from '../context/DataContext';
-import { isAllDayEvent, isNoSchoolEvent, toSchoolTime } from '../utils/timeUtils';
+import { useAppData } from '../hooks/useAppData';
+import type { ClubItem, CategoryItem, EventItem } from '../context/DataContext';
+import { endOfSchoolDay, isAllDayEvent, isNoSchoolEvent, toSchoolTime } from '../utils/timeUtils';
+import { filterRecurringEvents } from '../utils/recurringUtils';
+import { isSafeUrl, normalizeSocialUrl } from '../utils/linkUtils';
+
+interface ClubDetail extends ClubItem {
+    error?: string;
+}
 
 export const ClubPage = () => {
     const params = useParams();
@@ -15,8 +22,8 @@ export const ClubPage = () => {
     const isMobile = useIsMobile();
     const { clubs, categories: appCategories, loading: appLoading } = useAppData();
 
-    const contextClub = clubs.find(c => c.id === params.id);
-    const [club, setClub] = useState<any>(contextClub || null);
+    const contextClub = clubs.find(c => c.id === params.id) as ClubDetail | undefined;
+    const [club, setClub] = useState<ClubDetail | null>(contextClub || null);
     usePageTitle(club?.name ? club.name : 'Club Details');
     const [categoryColor, setCategoryColor] = useState('var(--bcss-red)');
     const [loading, setLoading] = useState(!contextClub && appLoading);
@@ -66,7 +73,7 @@ export const ClubPage = () => {
                         if (catRes.ok) {
                             const categoriesData = await catRes.json();
                             if (clubData?.category && Array.isArray(categoriesData)) {
-                                const matched = categoriesData.find((c: any) => c.name.toLowerCase() === clubData.category.toLowerCase());
+                                const matched = categoriesData.find((c: CategoryItem) => c.name.toLowerCase() === clubData.category.toLowerCase());
                                 if (matched) setCategoryColor(matched.color);
                             }
                         }
@@ -106,10 +113,10 @@ export const ClubPage = () => {
             <Helmet>
                 <title>{club.name} | BCSS Calendar</title>
                 <meta property="og:title" content={`${club.name} | BCSS`} />
-                <meta property="og:description" content={club.description} />
+                <meta property="og:description" content={club.description || ''} />
                 {club.imageUrl && <meta property="og:image" content={club.imageUrl} />}
                 <meta name="twitter:title" content={`${club.name} | BCSS`} />
-                <meta name="twitter:description" content={club.description} />
+                <meta name="twitter:description" content={club.description || ''} />
                 {club.imageUrl && <meta name="twitter:image" content={club.imageUrl} />}
             </Helmet>
 
@@ -187,32 +194,41 @@ export const ClubPage = () => {
                     </div>
 
                     {/* Social links */}
-                    {(club.instagram || club.discord) && (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '36px', paddingBottom: '32px', borderBottom: '1px solid var(--border)' }}>
-                            {club.instagram && (
-                                <a 
-                                    href={club.instagram.startsWith('http') ? club.instagram : `https://${club.instagram}`} 
-                                    target="_blank" 
-                                    rel="noopener noreferrer" 
-                                    className="btn btn-outline"
-                                    style={{ padding: '10px 18px', fontSize: '0.9rem' }}
-                                >
-                                    <ExternalLink size={16} style={{ color: 'var(--bcss-red)' }} /> Instagram
-                                </a>
-                            )}
-                            {club.discord && (
-                                <a 
-                                    href={club.discord.startsWith('http') ? club.discord : `https://${club.discord}`} 
-                                    target="_blank" 
-                                    rel="noopener noreferrer" 
-                                    className="btn btn-outline"
-                                    style={{ padding: '10px 18px', fontSize: '0.9rem' }}
-                                >
-                                    <MessageSquare size={16} style={{ color: 'var(--bcss-red)' }} /> Discord Community
-                                </a>
-                            )}
-                        </div>
-                    )}
+                    {(() => {
+                        const rawInstagram = normalizeSocialUrl(club.instagram, 'instagram');
+                        const rawDiscord = normalizeSocialUrl(club.discord, 'discord');
+                        const instagramUrl = rawInstagram && isSafeUrl(rawInstagram) ? rawInstagram : null;
+                        const discordUrl = rawDiscord && isSafeUrl(rawDiscord) ? rawDiscord : null;
+
+                        if (!instagramUrl && !discordUrl) return null;
+
+                        return (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '36px', paddingBottom: '32px', borderBottom: '1px solid var(--border)' }}>
+                                {instagramUrl && (
+                                    <a 
+                                        href={instagramUrl} 
+                                        target="_blank" 
+                                        rel="noopener noreferrer" 
+                                        className="btn btn-outline"
+                                        style={{ padding: '10px 18px', fontSize: '0.9rem' }}
+                                    >
+                                        <ExternalLink size={16} style={{ color: 'var(--bcss-red)' }} /> Instagram
+                                    </a>
+                                )}
+                                {discordUrl && (
+                                    <a 
+                                        href={discordUrl} 
+                                        target="_blank" 
+                                        rel="noopener noreferrer" 
+                                        className="btn btn-outline"
+                                        style={{ padding: '10px 18px', fontSize: '0.9rem' }}
+                                    >
+                                        <MessageSquare size={16} style={{ color: 'var(--bcss-red)' }} /> Discord Community
+                                    </a>
+                                )}
+                            </div>
+                        );
+                    })()}
 
                     <div style={{ marginBottom: '44px' }}>
                         <h3 style={{ fontSize: '1.3rem', fontWeight: 800, fontFamily: 'var(--font-display)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
@@ -230,16 +246,22 @@ export const ClubPage = () => {
 
                         {club.events && club.events.length > 0 ? (() => {
                             const now = new Date();
-                            const upcomingEvents = club.events.filter((ev: any) => {
+                            const upcomingEvents = filterRecurringEvents(club.events).filter((ev: EventItem) => {
                                 const start = new Date(ev.date);
                                 const end = ev.endDate ? new Date(ev.endDate) : null;
-                                return start >= now || (end && end >= now);
-                            }).filter((ev: any, index: number, self: any[]) =>
-                                index === self.findIndex((t) => t.title === ev.title)
-                            );
+                                if (end) {
+                                    return end >= now;
+                                } else if (isAllDayEvent(start, null)) {
+                                    // All-day events stay "upcoming" for their entire school-local day
+                                    return endOfSchoolDay(start) >= now;
+                                } else {
+                                    const oneHourLater = new Date(start.getTime() + 60 * 60 * 1000);
+                                    return oneHourLater >= now;
+                                }
+                            });
                             return upcomingEvents.length > 0 ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                                    {upcomingEvents.map((ev: any) => (
+                                    {upcomingEvents.map((ev: EventItem) => (
                                         <div 
                                             key={ev.id} 
                                             className="card card-hover"

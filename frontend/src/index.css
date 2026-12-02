@@ -5,8 +5,6 @@
    High-Contrast White & Red Palette (No Gradients)
    ============================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800;900&display=swap');
-
 :root {
   /* DOMINANT PRIMARY COLOR: BCSS WILDCAT RED */
   --primary: #D90429;
@@ -278,7 +276,8 @@ a:hover {
   }
 }
 
-.input:focus {
+.input:focus,
+.time-input-group:focus-within {
   border-color: var(--bcss-red);
   box-shadow: 0 0 0 3px var(--bcss-red-soft);
 }
@@ -336,6 +335,15 @@ a:hover {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+.loading-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3.5px solid var(--bcss-red-soft);
+  border-top-color: var(--bcss-red);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
 }
 
 /* Toast & Modal */
@@ -512,17 +520,6 @@ a:hover {
   flex: 0 0 calc(100% - 32px);
   max-width: 320px;
   scroll-snap-align: start;
-}
-
-@keyframes modalPopIn {
-  from {
-    opacity: 0;
-    transform: scale(0.94) translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }
 
 .shimmer-bg {

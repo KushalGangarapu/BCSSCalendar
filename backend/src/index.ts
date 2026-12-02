@@ -8,6 +8,7 @@ import apiRoutes from './routes/api';
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3001;
 const rawFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
 const allowedOrigins = rawFrontendUrl.split(',').map(url => url.trim().replace(/\/$/, ''));

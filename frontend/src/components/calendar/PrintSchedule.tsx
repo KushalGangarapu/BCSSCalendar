@@ -1,9 +1,11 @@
 import { format, parseISO, isSameDay } from 'date-fns';
+import type { EventItem } from '../../context/DataContext';
+import { getRecurringSeriesKey } from '../../utils/recurringUtils';
 import { formatEventTime, getTagPillColor, toSchoolTime } from '../../utils/timeUtils';
 import { RichDescription } from '../common/RichDescription';
 
 interface PrintScheduleProps {
-    events: any[];
+    events: EventItem[];
     title: string;
     categories?: { name: string; color: string }[];
 }
@@ -19,14 +21,14 @@ export const PrintSchedule = ({ events, title, categories = [] }: PrintScheduleP
     );
 
     // Group each recurring series into a single row that lists every occurrence date
-    const seriesMap = new Map<string, any[]>();
-    const singleEvents: any[] = [];
+    const seriesMap = new Map<string, EventItem[]>();
+    const singleEvents: EventItem[] = [];
     for (const ev of sorted) {
         if (!ev.recurring) {
             singleEvents.push(ev);
             continue;
         }
-        const key = `${(ev.title || '').trim().toLowerCase()}_${ev.clubId || 'none'}`;
+        const key = getRecurringSeriesKey(ev);
         const list = seriesMap.get(key) || [];
         list.push(ev);
         seriesMap.set(key, list);

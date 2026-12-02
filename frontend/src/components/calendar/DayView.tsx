@@ -1,13 +1,27 @@
+import type React from 'react';
 import { format } from 'date-fns';
 import { Trash2, Clock } from 'lucide-react';
+import type { EventItem } from '../../context/DataContext';
 import { isEventOnDay, formatEventTime, schoolDayKey } from '../../utils/timeUtils';
 import { RichDescription } from '../common/RichDescription';
 
+interface DayViewProps {
+    month: Date;
+    events: EventItem[];
+    hovered: EventItem | null;
+    setHovered: (ev: EventItem | null) => void;
+    onEventClick: (ev: EventItem) => void;
+    isAdmin: boolean;
+    handleDeleteEvent: (ev: EventItem) => void;
+    handleEditEvent?: (ev: EventItem) => void;
+    getEventStyle: (ev: EventItem) => React.CSSProperties;
+}
+
 export const DayView = ({
     month, events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, getEventStyle
-}: any) => {
+}: DayViewProps) => {
     const selectedDay = month;
-    const dateMatch = events.filter((ev: any) => isEventOnDay(ev, selectedDay));
+    const dateMatch = events.filter((ev: EventItem) => isEventOnDay(ev, selectedDay));
 
     return (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#FFFFFF', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-sm)', animation: 'fadeUp 0.4s ease 0.1s both' }}>
@@ -30,7 +44,7 @@ export const DayView = ({
                         No Burnaby Central events scheduled for this day
                     </div>
                 ) : (
-                    dateMatch.map((ev: any) => {
+                    dateMatch.map((ev: EventItem) => {
                         const style = getEventStyle(ev);
                         return (
                             <div 

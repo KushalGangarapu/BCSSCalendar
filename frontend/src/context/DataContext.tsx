@@ -1,56 +1,14 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import {
+    DataContext,
+    type EventItem,
+    type ClubItem,
+    type CategoryItem,
+    type MetricsData,
+    type DataContextType,
+} from './dataContextDef';
 
-export interface EventItem {
-    id: string;
-    title: string;
-    date: string;
-    endDate?: string | null;
-    description?: string | null;
-    clubId?: string | null;
-    recurring?: string | null;
-    tags?: string[];
-    club?: { id: string; name: string; category?: string; imageUrl?: string };
-}
-
-export interface ClubItem {
-    id: string;
-    name: string;
-    category: string;
-    description?: string | null;
-    instagram?: string | null;
-    discord?: string | null;
-    imageUrl?: string | null;
-    isFeatured?: boolean;
-    events?: EventItem[];
-}
-
-export interface CategoryItem {
-    name: string;
-    color: string;
-}
-
-export interface MetricsData {
-    pageVisits?: number;
-    clubCount?: number;
-    eventCount?: number;
-}
-
-interface DataContextType {
-    events: EventItem[];
-    clubs: ClubItem[];
-    categories: CategoryItem[];
-    metrics: MetricsData;
-    loading: boolean;
-    refreshData: (resource?: string) => Promise<void>;
-    addOptimisticEvent: (event: EventItem) => void;
-    updateOptimisticEvent: (event: EventItem) => void;
-    deleteOptimisticEvent: (id: string) => void;
-    addOptimisticClub: (club: ClubItem) => void;
-    updateOptimisticClub: (club: ClubItem) => void;
-    deleteOptimisticClub: (id: string) => void;
-}
-
-const DataContext = createContext<DataContextType | null>(null);
+export type { EventItem, ClubItem, CategoryItem, MetricsData, DataContextType };
 
 const STORAGE_KEYS = {
     EVENTS: 'bcss_cache_events_v3',
@@ -58,6 +16,10 @@ const STORAGE_KEYS = {
     CATEGORIES: 'bcss_cache_categories_v3',
     METRICS: 'bcss_cache_metrics_v3',
 };
+
+const SSE_BASE_RECONNECT_MS = 3000;
+const SSE_MAX_RECONNECT_MS = 60000;
+const FALLBACK_POLL_INTERVAL_MS = 90000;
 
 const safeJsonParse = <T,>(key: string, fallback: T): T => {
     try {
@@ -68,7 +30,7 @@ const safeJsonParse = <T,>(key: string, fallback: T): T => {
     }
 };
 
-const safeJsonSave = (key: string, data: any) => {
+const safeJsonSave = (key: string, data: unknown) => {
     try {
         localStorage.setItem(key, JSON.stringify(data));
     } catch {
@@ -240,13 +202,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             channelRef.current = channel;
         }
 
-        // 3. Real-Time Server-Sent Events (SSE) Stream
+        let disposed = false;
+        let sseConnected = false;
+        let reconnectAttempt = 0;
+        let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+        // 3. Real-Time Server-Sent Events (SSE) Stream with exponential backoff
         const setupSSE = () => {
-            if (!apiUrl || typeof window === 'undefined' || !('EventSource' in window)) return;
-            if (sseRef.current) sseRef.current.close();
+            if (disposed || !apiUrl || typeof window === 'undefined' || !('EventSource' in window)) return;
+            if (sseRef.current) {
+                sseRef.current.close();
+                sseRef.current = null;
+            }
 
             try {
                 const sse = new EventSource(`${apiUrl}/api/sync/stream`);
+
+                sse.onopen = () => {
+                    sseConnected = true;
+                    reconnectAttempt = 0;
+                };
+
                 sse.onmessage = (event) => {
                     try {
                         const payload = JSON.parse(event.data);
@@ -274,15 +250,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 };
 
                 sse.onerror = () => {
+                    sseConnected = false;
                     sse.close();
                     sseRef.current = null;
-                    // Reconnect after 3s
-                    setTimeout(setupSSE, 3000);
+
+                    if (disposed) return;
+                    if (reconnectTimer) clearTimeout(reconnectTimer);
+
+                    const delay = Math.min(
+                        SSE_BASE_RECONNECT_MS * Math.pow(2, reconnectAttempt),
+                        SSE_MAX_RECONNECT_MS
+                    );
+                    reconnectAttempt += 1;
+                    reconnectTimer = setTimeout(setupSSE, delay);
                 };
 
                 sseRef.current = sse;
             } catch (err) {
-                console.warn('SSE stream error, using SWR fallback:', err);
+                sseConnected = false;
+                console.warn('SSE stream error, using fallback polling:', err);
             }
         };
 
@@ -298,16 +284,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.addEventListener('focus', handleFocus);
         document.addEventListener('visibilitychange', handleFocus);
 
-        // 5. Periodic background heartbeat (every 8 seconds)
+        // 5. Slower fallback poll (only when SSE is disconnected)
         const intervalId = setInterval(() => {
-            if (document.visibilityState === 'visible') {
+            if (document.visibilityState === 'visible' && !sseConnected) {
                 syncResource('all');
             }
-        }, 8000);
+        }, FALLBACK_POLL_INTERVAL_MS);
 
         return () => {
+            disposed = true;
+            if (reconnectTimer) clearTimeout(reconnectTimer);
             channelRef.current?.close();
             sseRef.current?.close();
+            sseRef.current = null;
             window.removeEventListener('focus', handleFocus);
             document.removeEventListener('visibilitychange', handleFocus);
             clearInterval(intervalId);
@@ -332,12 +321,4 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             {children}
         </DataContext.Provider>
     );
-};
-
-export const useAppData = () => {
-    const context = useContext(DataContext);
-    if (!context) {
-        throw new Error('useAppData must be used within a DataProvider');
-    }
-    return context;
 };

@@ -259,7 +259,7 @@ async function main() {
         "name": "Crochet Club",
         "category": "Hobbies & Interests",
         "description": "Crochet Club is a club where we teach beginners and experienced people how to crochet or knit! We love making projects together like blankets and we enjoy doing fundraisers at the end of the year!\n\n—\nSponsor Teacher: Donna Kraemer\nPresident/Leader: Umber Khakh\nMeeting Time: Fridays at lunch\nRoom: C228",
-        "instagram": "bcss_crochet.club (instagram)",
+        "instagram": "https://www.instagram.com/bcss_crochet.club",
         "discord": null,
         "imageUrl": null,
         "createdAt": "2026-02-25T06:56:56.373Z",
@@ -366,7 +366,7 @@ async function main() {
     },
     {
         "id": "ffe1a918-6f51-4c6d-adf3-4074de52d79c",
-        "name": "Literacture Club",
+        "name": "Literature Club",
         "category": "Academics & STEM",
         "description": "In Literature Club, members share their passion for the art and craft of creative writing and stories. We motivate and teach members to discuss books they enjoy with others, participate in our writing contests, and to help each other improve their skills and to grow as a tight -knit community.\n\n—\nSponsor Teacher: Ms Payne\nPresident/Leader: June Chen, Terry Tra\nMeeting Time: Friday lunch\nRoom: C330",
         "instagram": "https://www.instagram.com/bcss.literatureclub",
@@ -421,7 +421,7 @@ async function main() {
     },
     {
         "id": "8d9f809c-d3e5-439c-bff4-52f5a06a44b1",
-        "name": "Interac Club",
+        "name": "Interact Club",
         "category": "Volunteering",
         "description": "Interact is a Rotary-sponsored club for high school students wanting to connect with their community. Rotary is a worldwide organization, working on projects to make a positive impact locally and globally. This year, all of Burnaby Central's Interact Club's profits will be donated to BC Children's Hospital! Whether you like selling bubble tea or taiwenese chicken, or just want to make a difference in someone's life, Interact is the right place for you!\n\n—\nPresident/Leader: Morgan Law, Alyssa Yip, Zoey Lin",
         "instagram": "https://www.instagram.com/interactcentral",
