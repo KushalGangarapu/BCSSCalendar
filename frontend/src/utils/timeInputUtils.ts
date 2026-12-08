@@ -79,7 +79,7 @@ export const parseTypedTime = (
     if (cleaned === 'noon') return '12:00';
     if (cleaned === 'midnight') return '00:00';
 
-    const match = cleaned.match(/^(\d{1,4})(?:[:\s](\d{1,2}))?\s*(a|am|p|pm)?$/i);
+    const match = cleaned.match(/^(\d{1,4})(?:[:\s](\d{2}))?\s*(a|am|p|pm)?$/i);
     if (!match) return null;
 
     const digits = match[1];

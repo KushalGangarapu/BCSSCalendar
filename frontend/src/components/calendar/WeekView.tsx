@@ -1,8 +1,8 @@
 import type React from 'react';
 import { format, startOfWeek, endOfWeek, addDays } from 'date-fns';
-import { Trash2, Clock } from 'lucide-react';
+import { Trash2, Clock, Edit3 } from 'lucide-react';
 import type { EventItem } from '../../context/DataContext';
-import { isEventOnDay, formatEventTime, schoolDayKey, toSchoolTime } from '../../utils/timeUtils';
+import { isEventOnDay, formatEventTime, schoolDayKey, toSchoolTime, isAllDayEvent, isNoSchoolEvent } from '../../utils/timeUtils';
 
 interface WeekViewProps {
     month: Date;
@@ -18,7 +18,7 @@ interface WeekViewProps {
 }
 
 export const WeekView = ({
-    month, events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, getEventStyle, isMobile
+    month, events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, handleEditEvent, getEventStyle, isMobile
 }: WeekViewProps) => {
     const start = startOfWeek(month);
     const end = endOfWeek(month);
@@ -70,6 +70,13 @@ export const WeekView = ({
                                 overflow: 'hidden'
                             }}>
                                 {dateMatch.map((ev: EventItem) => {
+                                    const isMultiDay = Boolean(ev.endDate && schoolDayKey(ev.date) !== schoolDayKey(ev.endDate));
+                                    const timeLabel = isMultiDay && ev.endDate
+                                        ? isAllDayEvent(ev.date, ev.endDate)
+                                            ? (isNoSchoolEvent(ev.tags) ? 'No School' : 'All Day')
+                                            : `${format(toSchoolTime(ev.date), 'h:mm a')} – ${format(toSchoolTime(ev.endDate), 'h:mm a')}`
+                                        : formatEventTime(ev.date, ev.endDate, ev.tags);
+
                                     return (
                                         <div key={ev.id} onClick={() => onEventClick(ev)} style={{
                                             position: 'relative', borderRadius: 'var(--radius-md)',
@@ -89,31 +96,55 @@ export const WeekView = ({
                                                 <span style={{
                                                     fontWeight: 900, fontFamily: 'var(--font-display)', lineHeight: 1.25,
                                                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: isMobile ? 'nowrap' : 'normal',
+                                                    overflowWrap: 'break-word',
                                                     display: 'block', minWidth: 0, flex: 1, color: '#FFFFFF'
                                                 }}>
                                                     {ev.title}
-                                                    {ev.endDate && schoolDayKey(ev.date) !== schoolDayKey(ev.endDate) && (
-                                                        <span style={{ opacity: 0.9, fontWeight: 600, marginLeft: '4px', fontSize: '0.85em' }}>
-                                                            ({format(toSchoolTime(ev.date), 'MMM d')} – {format(toSchoolTime(ev.endDate), 'MMM d')})
-                                                        </span>
-                                                    )}
                                                 </span>
                                             </div>
+                                            {isMultiDay && ev.endDate && (
+                                                <div style={{
+                                                    fontSize: isMobile ? '0.62rem' : '0.72rem',
+                                                    fontWeight: 700,
+                                                    opacity: 0.9,
+                                                    color: '#FFFFFF',
+                                                    lineHeight: 1.2,
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                    whiteSpace: isMobile ? 'nowrap' : 'normal',
+                                                }}>
+                                                    {format(toSchoolTime(ev.date), 'MMM d')} – {format(toSchoolTime(ev.endDate), 'MMM d')}
+                                                </div>
+                                            )}
                                             {!isMobile && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', opacity: 0.95, whiteSpace: 'nowrap', color: '#FFFFFF' }}>
-                                                    <Clock size={12} />
-                                                    {formatEventTime(ev.date, ev.endDate, ev.tags)}
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', opacity: 0.95, color: '#FFFFFF', minWidth: 0 }}>
+                                                    <Clock size={12} style={{ flexShrink: 0 }} />
+                                                    <span style={{ minWidth: 0, lineHeight: 1.25, overflowWrap: 'break-word' }}>
+                                                        {timeLabel}
+                                                    </span>
                                                 </div>
                                             )}
 
                                             {isAdmin && hovered?.id === ev.id && (
-                                                <button onClick={(e) => { e.stopPropagation(); handleDeleteEvent(ev); }} style={{
+                                                <div style={{
                                                     position: 'absolute', right: '4px', bottom: '4px',
-                                                    background: 'rgba(0,0,0,0.4)', border: 'none', borderRadius: '4px',
-                                                    padding: '4px', color: '#fff', cursor: 'pointer', display: 'flex', zIndex: 2,
+                                                    display: 'flex', gap: '3px', zIndex: 2,
                                                 }}>
-                                                    <Trash2 size={12} />
-                                                </button>
+                                                    {handleEditEvent && (
+                                                        <button onClick={(e) => { e.stopPropagation(); handleEditEvent(ev); }} style={{
+                                                            background: 'var(--text-main)', border: 'none', borderRadius: '4px',
+                                                            padding: '4px', color: '#fff', cursor: 'pointer', display: 'flex',
+                                                        }} title="Edit Event">
+                                                            <Edit3 size={12} />
+                                                        </button>
+                                                    )}
+                                                    <button onClick={(e) => { e.stopPropagation(); handleDeleteEvent(ev); }} style={{
+                                                        background: 'rgba(0,0,0,0.45)', border: 'none', borderRadius: '4px',
+                                                        padding: '4px', color: '#fff', cursor: 'pointer', display: 'flex',
+                                                    }} title="Delete Event">
+                                                        <Trash2 size={12} />
+                                                    </button>
+                                                </div>
                                             )}
                                         </div>
                                     );

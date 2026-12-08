@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { ToastContext } from '../context/toastContextDef';
 
@@ -10,9 +10,10 @@ interface Toast {
 
 export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
     const [toasts, setToasts] = useState<Toast[]>([]);
+    const nextIdRef = useRef(1);
 
     const toast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
-        const id = Date.now();
+        const id = nextIdRef.current++;
         setToasts(prev => [...prev, { id, message, type }]);
         setTimeout(() => {
             setToasts(prev => prev.filter(t => t.id !== id));

@@ -1,28 +1,44 @@
-import { useState } from 'react';
-import { Eye, Calendar, Users, ArrowRight, Heart, Star, Clock } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Eye, Calendar, Users, ArrowRight, Heart, Star, Clock, Share2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { isEventLive, isAllDayEvent, formatEventTime, getTagPillColor, endOfSchoolDay, toSchoolTime } from '../utils/timeUtils';
 import { SkeletonClubCard, SkeletonEventItem } from '../components/Skeleton';
+import { PushReminderButton } from '../components/common/PushReminderButton';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useAppData } from '../hooks/useAppData';
+import { useToast } from '../hooks/useToast';
 import type { EventItem } from '../context/DataContext';
 import { filterRecurringEvents } from '../utils/recurringUtils';
+import { getFollowedClubIds, subscribeFollowedClubsChange, buildFollowShareUrl } from '../utils/followUtils';
 
 export const Dashboard = () => {
     usePageTitle('Dashboard');
-    const { events, clubs, categories, metrics, loading } = useAppData();
+    const { events, clubs, categories, metrics, loading, hasSynced } = useAppData();
+    const { toast } = useToast();
     const [followedOnly, setFollowedOnly] = useState(false);
-    const [followedClubIds] = useState<string[]>(() => {
-        try {
-            return JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
-        } catch {
-            return [];
-        }
-    });
+    const [followedClubIds, setFollowedClubIds] = useState<string[]>(() => getFollowedClubIds());
     const navigate = useNavigate();
     const isMobile = useIsMobile();
+
+    const shareableFollowedIds = hasSynced
+        ? followedClubIds.filter(id => clubs.some(c => c.id === id))
+        : followedClubIds;
+
+    useEffect(() => {
+        return subscribeFollowedClubsChange(() => setFollowedClubIds(getFollowedClubIds()));
+    }, []);
+
+    const handleShareFollowed = async () => {
+        const url = buildFollowShareUrl(shareableFollowedIds);
+        try {
+            await navigator.clipboard.writeText(url);
+            toast(`Copied link for ${shareableFollowedIds.length} followed club${shareableFollowedIds.length === 1 ? '' : 's'}!`);
+        } catch {
+            window.prompt('Copy your followed clubs sync link:', url);
+        }
+    };
 
     const now = new Date();
     const upcomingEvents = filterRecurringEvents(events).filter(e => {
@@ -49,7 +65,8 @@ export const Dashboard = () => {
         if (event.tags && event.tags.length > 0) {
             for (const tag of event.tags) {
                 if (tag.toLowerCase().trim() === 'school event') continue;
-                return getTagPillColor(tag, categories);
+                const color = getTagPillColor(tag, categories, '');
+                if (color) return color;
             }
         }
         const clubCat = event.club?.category;
@@ -281,19 +298,34 @@ export const Dashboard = () => {
 
                 {/* Right Side: Upcoming Events */}
                 <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '8px' }}>
                         <h2 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
                             <Calendar size={22} style={{ color: 'var(--bcss-red)' }} />
                             Upcoming Events
                         </h2>
-                        <button
-                            onClick={() => setFollowedOnly(!followedOnly)}
-                            className={`pill ${followedOnly ? 'pill-red' : 'pill-dark'}`}
-                            style={{ cursor: 'pointer', padding: '6px 14px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '6px' }}
-                        >
-                            <Heart size={14} fill={followedOnly ? 'currentColor' : 'none'} />
-                            Followed Clubs
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <PushReminderButton />
+                            {shareableFollowedIds.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={handleShareFollowed}
+                                    className="pill pill-dark"
+                                    style={{ cursor: 'pointer', padding: '6px 12px', fontSize: '0.76rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                                    title="Copy shareable link to sync your followed clubs on another device"
+                                >
+                                    <Share2 size={13} />
+                                    Sync Link
+                                </button>
+                            )}
+                            <button
+                                onClick={() => setFollowedOnly(!followedOnly)}
+                                className={`pill ${followedOnly ? 'pill-red' : 'pill-dark'}`}
+                                style={{ cursor: 'pointer', padding: '6px 14px', fontSize: '0.76rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                            >
+                                <Heart size={14} fill={followedOnly ? 'currentColor' : 'none'} />
+                                Followed Clubs
+                            </button>
+                        </div>
                     </div>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

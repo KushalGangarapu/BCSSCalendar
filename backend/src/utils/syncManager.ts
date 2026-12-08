@@ -16,7 +16,12 @@ export const handleSyncStream = (res: Response) => {
 
     // Keep-alive heartbeat every 20 seconds
     const intervalId = setInterval(() => {
-        res.write(`: heartbeat\n\n`);
+        try {
+            res.write(`: heartbeat\n\n`);
+        } catch {
+            clearInterval(intervalId);
+            clients.delete(res);
+        }
     }, 20000);
 
     res.on('close', () => {

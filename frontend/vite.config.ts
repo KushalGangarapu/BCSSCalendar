@@ -11,9 +11,10 @@ export default defineConfig({
       includeAssets: ['cropped-wildcat-logo.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
       devOptions: {
         enabled: true,
-        type: 'module'
+        type: 'classic'
       },
       workbox: {
+        importScripts: ['/push-sw.js'],
         cleanupOutdatedCaches: true,
         navigateFallback: '/index.html',
         navigateFallbackAllowlist: [/^(?!\/(api|_)).*$/],

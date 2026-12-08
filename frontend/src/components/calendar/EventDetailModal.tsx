@@ -28,6 +28,12 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
     const { events: allEvents } = useAppData();
     const isMobile = useIsMobile();
     const [showExportDropdown, setShowExportDropdown] = useState(false);
+    const [prevEventId, setPrevEventId] = useState<string | undefined>(event?.id);
+
+    if (event?.id !== prevEventId) {
+        setPrevEventId(event?.id);
+        setShowExportDropdown(false);
+    }
 
     if (!event) return null;
 
@@ -65,7 +71,7 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px', paddingRight: '24px' }}>
                         {event.tags && event.tags.length > 0 ? (
                             event.tags.map((tag: string) => {
-                                const catColor = getTagPillColor(tag, categories);
+                                const catColor = getTagPillColor(tag, categories, categoryColor || '#0F172A');
                                 return (
                                     <span key={tag} className="pill" style={{
                                         background: catColor,
@@ -83,7 +89,7 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
                             })
                         ) : (
                             <span className="pill" style={{
-                                background: '#0F172A',
+                                background: categoryColor || '#0F172A',
                                 color: '#FFFFFF', 
                                 border: 'none', 
                                 fontWeight: 800,

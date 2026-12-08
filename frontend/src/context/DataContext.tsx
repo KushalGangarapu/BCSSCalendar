@@ -45,77 +45,155 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [categories, setCategories] = useState<CategoryItem[]>(() => safeJsonParse(STORAGE_KEYS.CATEGORIES, []));
     const [metrics, setMetrics] = useState<MetricsData>(() => safeJsonParse(STORAGE_KEYS.METRICS, {}));
     const [loading, setLoading] = useState(events.length === 0 && clubs.length === 0);
+    const [hasSynced, setHasSynced] = useState(false);
+    const [archiveCutoff, setArchiveCutoff] = useState<string | null>(null);
+    const [archivedLoaded, setArchivedLoaded] = useState(false);
+    const [loadingArchived, setLoadingArchived] = useState(false);
 
-    const isFetchingRef = useRef<{ [key: string]: boolean }>({});
+    const inFlightSyncRef = useRef<{ [key: string]: Promise<void> | undefined }>({});
+    const pendingSyncRef = useRef<{ [key: string]: boolean }>({});
+    const archivedEventsRef = useRef<EventItem[]>([]);
+    const archivedLoadedRef = useRef(false);
     const channelRef = useRef<BroadcastChannel | null>(null);
     const sseRef = useRef<EventSource | null>(null);
 
     const apiUrl = import.meta.env.VITE_API_URL;
 
+    const mergeWithArchived = useCallback((incoming: EventItem[]): EventItem[] => {
+        if (archivedEventsRef.current.length === 0) return incoming;
+        const map = new Map<string, EventItem>();
+        for (const ev of archivedEventsRef.current) map.set(ev.id, ev);
+        for (const ev of incoming) map.set(ev.id, ev);
+        return Array.from(map.values()).sort(
+            (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+        );
+    }, []);
+
     // Fetch and sync data with high-speed Unified Bootstrap
     const syncResource = useCallback(async (resource: string = 'all') => {
-        if (!apiUrl) return;
-        if (isFetchingRef.current[resource]) return;
-        isFetchingRef.current[resource] = true;
+        if (!apiUrl) {
+            setLoading(false);
+            return;
+        }
+        const existing = inFlightSyncRef.current[resource];
+        if (existing) {
+            pendingSyncRef.current[resource] = true;
+            await existing;
+            return;
+        }
 
+        const runSync = async () => {
+            do {
+                pendingSyncRef.current[resource] = false;
+                try {
+                    if (resource === 'all') {
+                        const includeAll = archivedLoadedRef.current;
+                        const res = await fetch(`${apiUrl}/api/bootstrap${includeAll ? '?includeArchived=true' : ''}`);
+                        if (res.ok) {
+                            const data = await res.json();
+                            if (data.events) {
+                                const nextEvents = includeAll ? data.events : mergeWithArchived(data.events);
+                                if (includeAll) {
+                                    archivedEventsRef.current = [];
+                                }
+                                setEvents(nextEvents);
+                                safeJsonSave(STORAGE_KEYS.EVENTS, nextEvents);
+                            }
+                            if (data.clubs) {
+                                setClubs(data.clubs);
+                                safeJsonSave(STORAGE_KEYS.CLUBS, data.clubs);
+                            }
+                            if (data.categories) {
+                                setCategories(data.categories);
+                                safeJsonSave(STORAGE_KEYS.CATEGORIES, data.categories);
+                            }
+                            if (data.metrics) {
+                                setMetrics(data.metrics);
+                                safeJsonSave(STORAGE_KEYS.METRICS, data.metrics);
+                            }
+                            if (typeof data.archiveCutoff === 'string') {
+                                setArchiveCutoff(data.archiveCutoff);
+                            }
+                            setHasSynced(true);
+                        }
+                    } else if (resource === 'events') {
+                        const includeAll = archivedLoadedRef.current;
+                        const res = await fetch(`${apiUrl}/api/events?range=${includeAll ? 'all' : 'active'}`);
+                        if (res.ok) {
+                            const freshEvents = await res.json();
+                            const nextEvents = includeAll ? freshEvents : mergeWithArchived(freshEvents);
+                            if (includeAll) {
+                                archivedEventsRef.current = [];
+                            }
+                            setEvents(nextEvents);
+                            safeJsonSave(STORAGE_KEYS.EVENTS, nextEvents);
+                        }
+                    } else if (resource === 'clubs') {
+                        const res = await fetch(`${apiUrl}/api/clubs`);
+                        if (res.ok) {
+                            const freshClubs = await res.json();
+                            setClubs(freshClubs);
+                            safeJsonSave(STORAGE_KEYS.CLUBS, freshClubs);
+                        }
+                    } else if (resource === 'categories') {
+                        const res = await fetch(`${apiUrl}/api/categories`);
+                        if (res.ok) {
+                            const freshCategories = await res.json();
+                            setCategories(freshCategories);
+                            safeJsonSave(STORAGE_KEYS.CATEGORIES, freshCategories);
+                        }
+                    } else if (resource === 'metrics') {
+                        const res = await fetch(`${apiUrl}/api/metrics`);
+                        if (res.ok) {
+                            const freshMetrics = await res.json();
+                            setMetrics(freshMetrics);
+                            safeJsonSave(STORAGE_KEYS.METRICS, freshMetrics);
+                        }
+                    }
+                } catch (err) {
+                    console.warn(`Background sync error for ${resource}:`, err);
+                } finally {
+                    setLoading(false);
+                }
+            } while (pendingSyncRef.current[resource]);
+        };
+
+        const promise = runSync().finally(() => {
+            delete inFlightSyncRef.current[resource];
+        });
+        inFlightSyncRef.current[resource] = promise;
+        await promise;
+    }, [apiUrl, mergeWithArchived]);
+
+    const loadArchivedEvents = useCallback(async () => {
+        if (!apiUrl || archivedLoaded || loadingArchived) return;
+        setLoadingArchived(true);
         try {
-            if (resource === 'all') {
-                const res = await fetch(`${apiUrl}/api/bootstrap`);
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.events) {
-                        setEvents(data.events);
-                        safeJsonSave(STORAGE_KEYS.EVENTS, data.events);
-                    }
-                    if (data.clubs) {
-                        setClubs(data.clubs);
-                        safeJsonSave(STORAGE_KEYS.CLUBS, data.clubs);
-                    }
-                    if (data.categories) {
-                        setCategories(data.categories);
-                        safeJsonSave(STORAGE_KEYS.CATEGORIES, data.categories);
-                    }
-                    if (data.metrics) {
-                        setMetrics(data.metrics);
-                        safeJsonSave(STORAGE_KEYS.METRICS, data.metrics);
-                    }
-                }
-            } else if (resource === 'events') {
-                const res = await fetch(`${apiUrl}/api/events`);
-                if (res.ok) {
-                    const freshEvents = await res.json();
-                    setEvents(freshEvents);
-                    safeJsonSave(STORAGE_KEYS.EVENTS, freshEvents);
-                }
-            } else if (resource === 'clubs') {
-                const res = await fetch(`${apiUrl}/api/clubs`);
-                if (res.ok) {
-                    const freshClubs = await res.json();
-                    setClubs(freshClubs);
-                    safeJsonSave(STORAGE_KEYS.CLUBS, freshClubs);
-                }
-            } else if (resource === 'categories') {
-                const res = await fetch(`${apiUrl}/api/categories`);
-                if (res.ok) {
-                    const freshCategories = await res.json();
-                    setCategories(freshCategories);
-                    safeJsonSave(STORAGE_KEYS.CATEGORIES, freshCategories);
-                }
-            } else if (resource === 'metrics') {
-                const res = await fetch(`${apiUrl}/api/metrics`);
-                if (res.ok) {
-                    const freshMetrics = await res.json();
-                    setMetrics(freshMetrics);
-                    safeJsonSave(STORAGE_KEYS.METRICS, freshMetrics);
+            const res = await fetch(`${apiUrl}/api/events?range=archived`);
+            if (res.ok) {
+                const archived: EventItem[] = await res.json();
+                if (Array.isArray(archived)) {
+                    archivedEventsRef.current = archived;
+                    archivedLoadedRef.current = true;
+                    setEvents(prev => {
+                        const map = new Map<string, EventItem>();
+                        for (const ev of archived) map.set(ev.id, ev);
+                        for (const ev of prev) map.set(ev.id, ev);
+                        const merged = Array.from(map.values()).sort(
+                            (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+                        );
+                        safeJsonSave(STORAGE_KEYS.EVENTS, merged);
+                        return merged;
+                    });
+                    setArchivedLoaded(true);
                 }
             }
         } catch (err) {
-            console.warn(`Background sync error for ${resource}:`, err);
+            console.warn('Error loading archived events:', err);
         } finally {
-            isFetchingRef.current[resource] = false;
-            setLoading(false);
+            setLoadingArchived(false);
         }
-    }, [apiUrl]);
+    }, [apiUrl, archivedLoaded, loadingArchived]);
 
     const refreshData = useCallback(async (resource?: string) => {
         await syncResource(resource || 'all');
@@ -134,6 +212,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, []);
 
     const updateOptimisticEvent = useCallback((updatedEvent: EventItem) => {
+        archivedEventsRef.current = archivedEventsRef.current.map(e =>
+            e.id === updatedEvent.id ? { ...e, ...updatedEvent } : e
+        );
         setEvents(prev => {
             const updated = prev.map(e => e.id === updatedEvent.id ? { ...e, ...updatedEvent } : e);
             safeJsonSave(STORAGE_KEYS.EVENTS, updated);
@@ -143,6 +224,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, []);
 
     const deleteOptimisticEvent = useCallback((id: string) => {
+        archivedEventsRef.current = archivedEventsRef.current.filter(e => e.id !== id);
         setEvents(prev => {
             const updated = prev.filter(e => e.id !== id);
             safeJsonSave(STORAGE_KEYS.EVENTS, updated);
@@ -181,11 +263,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     useEffect(() => {
         // 0. Track unique visitor globally across any entry page
         const visitKey = 'bcss_has_visited_v2';
-        if (typeof window !== 'undefined' && !localStorage.getItem(visitKey)) {
-            localStorage.setItem(visitKey, 'true');
-            if (apiUrl) {
-                fetch(`${apiUrl}/api/metrics/visit`, { method: 'POST' }).catch(console.error);
+        try {
+            if (typeof window !== 'undefined' && !localStorage.getItem(visitKey)) {
+                localStorage.setItem(visitKey, 'true');
+                if (apiUrl) {
+                    fetch(`${apiUrl}/api/metrics/visit`, { method: 'POST' }).catch(console.error);
+                }
             }
+        } catch {
+            // Ignore storage errors in private/restricted browsing modes
         }
 
         // 1. Initial immediate background sync (1 fast call)
@@ -310,6 +396,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             categories,
             metrics,
             loading,
+            hasSynced,
+            archivedEventCount: metrics.archivedEventCount || 0,
+            archiveCutoff,
+            archivedLoaded,
+            loadingArchived,
+            loadArchivedEvents,
             refreshData,
             addOptimisticEvent,
             updateOptimisticEvent,

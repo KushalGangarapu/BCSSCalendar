@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
-    format, addMonths, subMonths, addDays, parseISO, startOfMonth, endOfMonth
+    format, addMonths, subMonths, addDays, startOfMonth, endOfMonth, startOfWeek
 } from 'date-fns';
 import { ChevronLeft, ChevronRight, Plus, Heart, List, Map, Calendar as CalIcon, LayoutGrid, Printer } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -17,9 +17,11 @@ import { PrintSchedule } from '../components/calendar/PrintSchedule';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useAppData } from '../hooks/useAppData';
+import { useToast } from '../hooks/useToast';
 import type { EventItem } from '../context/DataContext';
 import { filterRecurringEvents } from '../utils/recurringUtils';
-import { OBSERVANCE_TAG, NO_SCHOOL_TAG, getTagPillColor, toSchoolTime } from '../utils/timeUtils';
+import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, getTagPillColor, schoolDayKey, toSchoolTime } from '../utils/timeUtils';
+import { getFollowedClubIds, subscribeFollowedClubsChange } from '../utils/followUtils';
 
 // Color-coding for event types
 const getEventStyle = (_clubName?: string, categoryColor?: string | null): React.CSSProperties => {
@@ -31,7 +33,20 @@ const getEventStyle = (_clubName?: string, categoryColor?: string | null): React
 
 export const MasterCalendar = () => {
     usePageTitle('Master Calendar');
-    const { events, clubs, categories, deleteOptimisticEvent, refreshData, loading } = useAppData();
+    const {
+        events,
+        clubs,
+        categories,
+        deleteOptimisticEvent,
+        refreshData,
+        loading,
+        archivedEventCount,
+        archiveCutoff,
+        archivedLoaded,
+        loadingArchived,
+        loadArchivedEvents,
+    } = useAppData();
+    const { toast } = useToast();
 
     const [view, setView] = useState<'month' | 'week' | 'day' | 'agenda'>('month');
     const [month, setMonth] = useState(() => toSchoolTime(new Date()));
@@ -41,18 +56,24 @@ export const MasterCalendar = () => {
     const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
     const [isAdmin, setIsAdmin] = useState(false);
     const [followedOnly, setFollowedOnly] = useState(false);
-    const [followedClubIds] = useState<string[]>(() => {
-        try {
-            return JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
-        } catch {
-            return [];
-        }
-    });
+    const [followedClubIds, setFollowedClubIds] = useState<string[]>(() => getFollowedClubIds());
     const navigate = useNavigate();
     const isMobile = useIsMobile();
 
+    useEffect(() => {
+        return subscribeFollowedClubsChange(() => setFollowedClubIds(getFollowedClubIds()));
+    }, []);
+
+    useEffect(() => {
+        if (!archiveCutoff || archivedEventCount <= 0 || archivedLoaded) return;
+        const cutoffDate = new Date(archiveCutoff);
+        if (startOfWeek(startOfMonth(month)) < cutoffDate) {
+            void loadArchivedEvents();
+        }
+    }, [month, archiveCutoff, archivedEventCount, archivedLoaded, loadArchivedEvents]);
+
     const refreshEvents = () => {
-        refreshData('events');
+        refreshData('all');
     };
 
     const handleExportPDF = () => {
@@ -81,11 +102,18 @@ export const MasterCalendar = () => {
 
         deleteOptimisticEvent(event.id);
 
-        const r = await fetch(`${import.meta.env.VITE_API_URL}/api/events/${event.id}?allFuture=${allFuture}`, { method: 'DELETE', credentials: 'include' });
-        if (r.ok) {
-            refreshData('events');
-        } else {
-            refreshData('events');
+        try {
+            const res = await fetch(`${import.meta.env.VITE_API_URL}/api/events/${event.id}?allFuture=${allFuture}`, { method: 'DELETE', credentials: 'include' });
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                toast(data.error || 'Failed to delete event', 'error');
+            } else {
+                toast(allFuture ? 'Event series deleted' : 'Event deleted');
+            }
+        } catch {
+            toast('Network error deleting event', 'error');
+        } finally {
+            await refreshData('all');
         }
     };
 
@@ -94,9 +122,13 @@ export const MasterCalendar = () => {
         if (selectedCategories.length === 0) {
             categoryMatch = true;
         } else {
-            const normalizedTags = (ev.tags || []).map(t => t.trim().toLowerCase() === 'holiday' ? OBSERVANCE_TAG : t);
-            const hasMatchingTag = normalizedTags.some(tag => selectedCategories.includes(tag));
-            const hasMatchingClubCategory = ev.club?.category && selectedCategories.includes(ev.club.category);
+            const selectedLower = new Set(selectedCategories.map(c => c.trim().toLowerCase()));
+            const normalizedTags = (ev.tags || []).map(t => {
+                const lower = t.trim().toLowerCase();
+                return lower === 'holiday' ? OBSERVANCE_TAG.toLowerCase() : lower;
+            });
+            const hasMatchingTag = normalizedTags.some(tag => selectedLower.has(tag));
+            const hasMatchingClubCategory = ev.club?.category && selectedLower.has(ev.club.category.trim().toLowerCase());
             categoryMatch = Boolean(hasMatchingTag || hasMatchingClubCategory);
         }
         const followMatch = !followedOnly || (ev.clubId && followedClubIds.includes(ev.clubId));
@@ -147,9 +179,13 @@ export const MasterCalendar = () => {
         { name: OBSERVANCE_TAG, color: getTagPillColor(OBSERVANCE_TAG, categories) },
     ];
 
+    const visibleCategories = categories.filter(
+        cat => !MARKER_TAGS.some(m => m.toLowerCase() === cat.name.trim().toLowerCase())
+    );
+
     const filterOptions = [
         { name: 'Followed Clubs', selected: followedOnly },
-        ...categories.map(cat => ({ name: cat.name, color: cat.color, selected: selectedCategories.includes(cat.name) })),
+        ...visibleCategories.map(cat => ({ name: cat.name, color: cat.color, selected: selectedCategories.includes(cat.name) })),
         ...markerFilters.map(m => ({ name: m.name, color: m.color, selected: selectedCategories.includes(m.name) })),
     ];
 
@@ -210,7 +246,7 @@ export const MasterCalendar = () => {
                                     Your Followed Clubs
                                 </button>
                                 <div style={{ width: '1px', height: '20px', background: 'var(--border)', margin: '0 4px' }} />
-                                {categories.map(cat => {
+                                {visibleCategories.map(cat => {
                                     const isSelected = selectedCategories.includes(cat.name);
                                     return (
                                         <button
@@ -468,7 +504,7 @@ export const MasterCalendar = () => {
 
             {/* Calendar Main Container */}
             <div style={{ minHeight: '520px' }}>
-                {loading ? (
+                {loading || (loadingArchived && displayEvents.length === 0) ? (
                     <div className="card" style={{
                         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                         padding: '100px 20px', textAlign: 'center', animation: 'fadeUp 0.4s ease both',
@@ -521,7 +557,7 @@ export const MasterCalendar = () => {
                         event={selectedEvent}
                         onClose={() => setSelectedEvent(null)}
                         categories={categories}
-                        categoryColor={selectedEvent ? categories.find(c => c.name === selectedEvent.club?.category)?.color : undefined}
+                        categoryColor={selectedEvent ? categories.find(c => c.name.toLowerCase().trim() === (selectedEvent.club?.category || '').toLowerCase().trim())?.color : undefined}
                         isAdmin={isAdmin}
                         onEditEvent={setEditingEvent}
                     />
@@ -544,11 +580,11 @@ export const MasterCalendar = () => {
                     events={events.filter(ev => {
                         if (!eventMatchesFilters(ev)) return false;
                         try {
-                            const evStart = typeof ev.date === 'string' ? parseISO(ev.date) : new Date(ev.date);
-                            const evEnd = ev.endDate ? (typeof ev.endDate === 'string' ? parseISO(ev.endDate) : new Date(ev.endDate)) : evStart;
-                            const mStart = startOfMonth(month);
-                            const mEnd = endOfMonth(month);
-                            return evStart <= mEnd && evEnd >= mStart;
+                            const startKey = schoolDayKey(ev.date);
+                            const endKey = ev.endDate ? schoolDayKey(ev.endDate) : startKey;
+                            const mStartKey = format(startOfMonth(month), 'yyyy-MM-dd');
+                            const mEndKey = format(endOfMonth(month), 'yyyy-MM-dd');
+                            return startKey <= mEndKey && endKey >= mStartKey;
                         } catch {
                             return false;
                         }

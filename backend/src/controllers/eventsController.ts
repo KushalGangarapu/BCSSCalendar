@@ -5,6 +5,8 @@ import { prisma } from '../prismaClient';
 import { addWeeks, addMonths, addDays, format } from 'date-fns';
 import { toZonedTime, fromZonedTime } from 'date-fns-tz';
 import { clearCache, getCache, setCache } from '../utils/cache';
+import { getArchiveCutoffDate, buildActiveEventsWhere, buildArchivedEventsWhere, buildUpcomingEventsWhere } from '../utils/archiveUtils';
+import { dispatchEventPushNotifications } from '../utils/pushService';
 
 const VALID_RECURRING = ['weekly', 'biweekly', 'monthly'] as const;
 type Recurring = (typeof VALID_RECURRING)[number];
@@ -58,14 +60,20 @@ const validateEventInput = (body: Record<string, unknown> | undefined): Validate
     if (date === undefined || date === null || date === '') {
         return { ok: false, status: 400, error: 'Missing required fields: title and date' };
     }
-    const parsedDate = new Date(date as string | number | Date);
+    if (typeof date !== 'string' && typeof date !== 'number' && !(date instanceof Date)) {
+        return { ok: false, status: 400, error: 'Invalid date' };
+    }
+    const parsedDate = new Date(date);
     if (isNaN(parsedDate.getTime())) {
         return { ok: false, status: 400, error: 'Invalid date' };
     }
 
     let parsedEndDate: Date | null = null;
     if (endDate !== undefined && endDate !== null && endDate !== '') {
-        parsedEndDate = new Date(endDate as string | number | Date);
+        if (typeof endDate !== 'string' && typeof endDate !== 'number' && !(endDate instanceof Date)) {
+            return { ok: false, status: 400, error: 'Invalid endDate' };
+        }
+        parsedEndDate = new Date(endDate);
         if (isNaN(parsedEndDate.getTime())) {
             return { ok: false, status: 400, error: 'Invalid endDate' };
         }
@@ -134,6 +142,21 @@ const validateEventInput = (body: Record<string, unknown> | undefined): Validate
         normalizedClubId = clubId.trim() || null;
     }
 
+    if (recurrenceEndDate !== undefined && recurrenceEndDate !== null && recurrenceEndDate !== '') {
+        if (typeof recurrenceEndDate !== 'string' && typeof recurrenceEndDate !== 'number' && !(recurrenceEndDate instanceof Date)) {
+            return { ok: false, status: 400, error: 'Invalid recurrenceEndDate' };
+        }
+        const parsedRecurrenceEnd = typeof recurrenceEndDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(recurrenceEndDate)
+            ? fromZonedTime(`${recurrenceEndDate}T23:59:59.999`, SCHOOL_TZ)
+            : new Date(recurrenceEndDate);
+        if (isNaN(parsedRecurrenceEnd.getTime())) {
+            return { ok: false, status: 400, error: 'Invalid recurrenceEndDate' };
+        }
+        if (normalizedRecurring && parsedRecurrenceEnd.getTime() < parsedDate.getTime()) {
+            return { ok: false, status: 400, error: 'Recurrence end date must be on or after start date' };
+        }
+    }
+
     return {
         ok: true,
         data: {
@@ -189,6 +212,11 @@ const schoolWallToInstant = (ms: number): Date =>
 // which lands the previous afternoon in Vancouver and silently drops the last
 // occurrence.
 const parseRecurrenceEnd = (value: unknown): Date | null => {
+    if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+    if (typeof value === 'number') {
+        const d = new Date(value);
+        return isNaN(d.getTime()) ? null : d;
+    }
     if (typeof value !== 'string' || !value) return null;
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
         return fromZonedTime(`${value}T23:59:59.999`, SCHOOL_TZ);
@@ -200,36 +228,99 @@ const parseRecurrenceEnd = (value: unknown): Date | null => {
 /**
  * GET /api/events
  * Query params:
- *   - range: 'upcoming' | 'all'  (default: 'all')
- *
- * With range=all (default) every event is returned, INCLUDING past ones.
- * This is the contract the public Master Calendar relies on so users can
- * browse previous events. range=upcoming is used by the home dashboard and
- * admin dashboard so those surfaces only show what's ahead or still live.
+ *   - range: 'all' | 'upcoming' | 'active' | 'archived' (default: 'all')
+ *   - page / limit: optional server-side pagination; when either is provided,
+ *     returns { events, total, page, limit, totalPages, hasMore }.
+ *     When omitted, returns the array directly for backward compatibility.
+ *   - search: optional case-insensitive search string across title/description/club name
  */
 export const getEvents = async (req: Request, res: Response) => {
     try {
-        const range = typeof req.query.range === 'string' ? req.query.range : 'all';
-        const cacheKey = `events_${range}`;
-        const cached = getCache(cacheKey);
-        if (cached) {
-            res.setHeader('X-Cache', 'HIT');
-            return res.json(cached);
+        const rawRange = typeof req.query.range === 'string' ? req.query.range : 'all';
+        const range = ['all', 'upcoming', 'active', 'archived'].includes(rawRange) ? rawRange : 'all';
+        const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+        const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+
+        if (!hasPagination && !search) {
+            const cacheKey = `events_${range}`;
+            const cached = getCache(cacheKey);
+            if (cached) {
+                res.setHeader('X-Cache', 'HIT');
+                return res.json(cached);
+            }
         }
 
         const now = new Date();
-        const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+        const archiveCutoff = getArchiveCutoffDate(now);
 
-        const where = range === 'upcoming'
-            ? { OR: [{ date: { gte: oneHourAgo } }, { endDate: { gte: now } }] }
+        let rangeWhere: Prisma.EventWhereInput = {};
+        if (range === 'upcoming') {
+            rangeWhere = buildUpcomingEventsWhere(now);
+        } else if (range === 'active') {
+            rangeWhere = buildActiveEventsWhere(archiveCutoff);
+        } else if (range === 'archived') {
+            rangeWhere = buildArchivedEventsWhere(archiveCutoff);
+        }
+
+        const searchWhere: Prisma.EventWhereInput = search
+            ? {
+                  OR: [
+                      { title: { contains: search, mode: 'insensitive' } },
+                      { description: { contains: search, mode: 'insensitive' } },
+                      { club: { name: { contains: search, mode: 'insensitive' } } },
+                  ],
+              }
             : {};
+
+        const where: Prisma.EventWhereInput =
+            Object.keys(rangeWhere).length > 0 && Object.keys(searchWhere).length > 0
+                ? { AND: [rangeWhere, searchWhere] }
+                : Object.keys(rangeWhere).length > 0
+                    ? rangeWhere
+                    : searchWhere;
+
+        const orderBy: Prisma.EventOrderByWithRelationInput = {
+            date: range === 'archived' ? 'desc' : 'asc',
+        };
+
+        if (hasPagination) {
+            const parsedPage = Number.parseInt(String(req.query.page ?? '1'), 10);
+            const parsedLimit = Number.parseInt(String(req.query.limit ?? '50'), 10);
+            const page = Number.isFinite(parsedPage) && parsedPage > 0 ? Math.min(parsedPage, 100000) : 1;
+            const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 50;
+            const skip = (page - 1) * limit;
+
+            const [events, total] = await Promise.all([
+                prisma.event.findMany({
+                    where,
+                    include: { club: true },
+                    orderBy,
+                    skip,
+                    take: limit,
+                }),
+                prisma.event.count({ where }),
+            ]);
+
+            const totalPages = Math.max(1, Math.ceil(total / limit));
+            res.setHeader('X-Cache', 'BYPASS');
+            return res.json({
+                events,
+                total,
+                page,
+                limit,
+                totalPages,
+                hasMore: page < totalPages,
+            });
+        }
 
         const events = await prisma.event.findMany({
             where,
             include: { club: true },
-            orderBy: { date: 'asc' },
+            orderBy,
         });
-        setCache(cacheKey, events);
+        if (!search) {
+            setCache(`events_${range}`, events);
+        }
         res.setHeader('X-Cache', 'MISS');
         res.json(events);
     } catch (error) {
@@ -256,16 +347,16 @@ export const createEvent = async (req: Request, res: Response) => {
         recurrenceEndDate,
     } = validated.data;
 
-    // Confirm the club exists if clubId is provided.
-    if (clubId) {
-        const club = await prisma.club.findUnique({ where: { id: clubId }, select: { id: true } });
-        if (!club) {
-            res.status(404).json({ error: 'Hosting club not found' });
-            return;
-        }
-    }
-
     try {
+        // Confirm the club exists if clubId is provided.
+        if (clubId) {
+            const club = await prisma.club.findUnique({ where: { id: clubId }, select: { id: true } });
+            if (!club) {
+                res.status(404).json({ error: 'Hosting club not found' });
+                return;
+            }
+        }
+
         // Calculate repeatUntil (recurrence end date) vs same-day occurrence duration
         let repeatUntil: Date | null = null;
         let occurrenceDurationMs: number | null = null;
@@ -278,10 +369,7 @@ export const createEvent = async (req: Request, res: Response) => {
 
             if (baseEndDate) {
                 const diffMs = baseEndDate.getTime() - baseDate.getTime();
-                if (diffMs > 24 * 60 * 60 * 1000 && !repeatUntil) {
-                    // Multi-day end date provided for recurring event -> treat as recurrence end date
-                    repeatUntil = baseEndDate;
-                } else if (diffMs > 0) {
+                if (diffMs > 0) {
                     occurrenceDurationMs = diffMs;
                 }
             }
@@ -327,6 +415,13 @@ export const createEvent = async (req: Request, res: Response) => {
 
         await prisma.event.createMany({ data: newEvents });
         clearCache();
+
+        void dispatchEventPushNotifications({
+            title,
+            date: baseDate,
+            clubId,
+            tags,
+        });
 
         res.status(201).json({ message: 'Event(s) created successfully', count: newEvents.length, seriesId });
     } catch (error) {
@@ -432,15 +527,15 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
         recurrenceEndDate,
     } = validated.data;
 
-    if (clubId) {
-        const club = await prisma.club.findUnique({ where: { id: clubId }, select: { id: true } });
-        if (!club) {
-            res.status(404).json({ error: 'Hosting club not found' });
-            return;
-        }
-    }
-
     try {
+        if (clubId) {
+            const club = await prisma.club.findUnique({ where: { id: clubId }, select: { id: true } });
+            if (!club) {
+                res.status(404).json({ error: 'Hosting club not found' });
+                return;
+            }
+        }
+
         const originalEvent = await prisma.event.findUnique({ where: { id: id as string } });
         if (!originalEvent) {
             res.status(404).json({ error: 'Event not found' });
@@ -781,8 +876,9 @@ export const getEventIcs = async (req: Request, res: Response): Promise<void> =>
 
         const icsContent = icsLines.map(foldIcsLine).join('\r\n');
 
+        const safeFilename = event.title.replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'event';
         res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
-        res.setHeader('Content-Disposition', `inline; filename="${event.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.ics"`);
+        res.setHeader('Content-Disposition', `inline; filename="${safeFilename}.ics"`);
         res.send(icsContent);
     } catch (error) {
         console.error('Error exporting event to ICS:', error);

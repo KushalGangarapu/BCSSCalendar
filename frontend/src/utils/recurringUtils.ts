@@ -56,7 +56,6 @@ export function filterRecurringEvents<T extends BaseEvent>(events: T[]): T[] {
     if (!Array.isArray(events)) return [];
 
     const now = new Date();
-    const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
 
     const seenRecurringSeries = new Set<string>();
 
@@ -72,11 +71,12 @@ export function filterRecurringEvents<T extends BaseEvent>(events: T[]): T[] {
         }
 
         const evStart = typeof ev.date === 'string' ? new Date(ev.date) : (ev.date instanceof Date ? ev.date : new Date());
-        const evEnd = ev.endDate ? (typeof ev.endDate === 'string' ? new Date(ev.endDate) : (ev.endDate instanceof Date ? ev.endDate : evStart)) : evStart;
+        const evEnd = ev.endDate ? (typeof ev.endDate === 'string' ? new Date(ev.endDate) : (ev.endDate instanceof Date ? ev.endDate : evStart)) : null;
 
-        // All-day events without an end date run until end of that school day
-        const effectiveEnd = !ev.endDate && isAllDayEvent(evStart, null) ? endOfSchoolDay(evStart) : evEnd;
-        const isPast = effectiveEnd < now && evStart < oneHourAgo;
+        // Match Dashboard/ClubPage upcoming definition: explicit endDate, endOfSchoolDay for all-day, or +1h fallback
+        const effectiveEnd = evEnd
+            ?? (isAllDayEvent(evStart, null) ? endOfSchoolDay(evStart) : new Date(evStart.getTime() + 60 * 60 * 1000));
+        const isPast = effectiveEnd < now;
 
         if (isPast) {
             return true;

@@ -1,4 +1,4 @@
-import { parseISO, differenceInMinutes, format, isSameDay } from 'date-fns';
+import { parseISO, format, isSameDay } from 'date-fns';
 import { toZonedTime, fromZonedTime } from 'date-fns-tz';
 
 // Burnaby Central's wall clock. BC adopted permanent UTC-7 ("Pacific Time",
@@ -80,6 +80,34 @@ export const isAllDayEvent = (date: string | Date, endDate?: string | Date | nul
     return isEndMidnight || isEndOfDay;
 };
 
+export type ScheduleMode = 'timed' | 'allDay' | 'observance' | 'holiday';
+
+/**
+ * Infers the admin form schedule mode from stored event timestamps and tags.
+ * Only treats midnight-starting events as all-day/observance/holiday when
+ * `isAllDayEvent` holds, preserving timed events that happen to start at 12:00 AM.
+ */
+export const detectScheduleMode = (
+    date: string | Date,
+    endDate?: string | Date | null,
+    tags?: string[] | null
+): ScheduleMode => {
+    const start = toSchoolTime(date);
+    if (isNaN(start.getTime())) return 'timed';
+
+    if (isAllDayEvent(date, endDate)) {
+        return isNoSchoolEvent(tags) ? 'holiday' : 'observance';
+    }
+
+    const end = endDate ? toSchoolTime(endDate) : null;
+    const is8To5 =
+        start.getHours() === 8 &&
+        start.getMinutes() === 0 &&
+        Boolean(end && !isNaN(end.getTime()) && end.getHours() === 17 && end.getMinutes() === 0);
+
+    return is8To5 ? 'allDay' : 'timed';
+};
+
 /**
  * Formats event time cleanly for calendar lists and cards:
  * - "No School" or "No School (Sep 21 – Sep 23)" for school closures
@@ -134,9 +162,10 @@ export const isEventLive = (eventDateISO: string, endDateISO?: string | null): b
         return schoolDayKey(now) === schoolDayKey(eventTime);
     }
 
-    // Fallback: live for 60 minutes after start
-    const diff = differenceInMinutes(now, eventTime);
-    return diff >= 0 && diff < 60;
+    // Fallback: live for 60 minutes after start (strict ms comparison avoids
+    // differenceInMinutes truncating negative diffs <60s to 0)
+    const diffMs = now.getTime() - eventTime.getTime();
+    return diffMs >= 0 && diffMs < 60 * 60 * 1000;
 };
 
 /**

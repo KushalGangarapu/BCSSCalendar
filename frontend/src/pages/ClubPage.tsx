@@ -8,9 +8,11 @@ import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useAppData } from '../hooks/useAppData';
 import type { ClubItem, CategoryItem, EventItem } from '../context/DataContext';
-import { endOfSchoolDay, isAllDayEvent, isNoSchoolEvent, toSchoolTime } from '../utils/timeUtils';
+import { endOfSchoolDay, formatEventTime, isAllDayEvent, toSchoolTime } from '../utils/timeUtils';
 import { filterRecurringEvents } from '../utils/recurringUtils';
 import { isSafeUrl, normalizeSocialUrl } from '../utils/linkUtils';
+import { getFollowedClubIds, saveFollowedClubIds, subscribeFollowedClubsChange } from '../utils/followUtils';
+import { syncPushPreferences } from '../utils/pushUtils';
 
 interface ClubDetail extends ClubItem {
     error?: string;
@@ -20,76 +22,104 @@ export const ClubPage = () => {
     const params = useParams();
     const navigate = useNavigate();
     const isMobile = useIsMobile();
-    const { clubs, categories: appCategories, loading: appLoading } = useAppData();
+    const { clubs, events: appEvents, categories: appCategories, hasSynced } = useAppData();
 
     const contextClub = clubs.find(c => c.id === params.id) as ClubDetail | undefined;
     const [club, setClub] = useState<ClubDetail | null>(contextClub || null);
     usePageTitle(club?.name ? club.name : 'Club Details');
     const [categoryColor, setCategoryColor] = useState('var(--bcss-red)');
-    const [loading, setLoading] = useState(!contextClub && appLoading);
+    const [loading, setLoading] = useState(!contextClub);
+    const [prevId, setPrevId] = useState(params.id);
     const [isFollowed, setIsFollowed] = useState(false);
 
+    if (params.id !== prevId) {
+        setPrevId(params.id);
+        setClub(contextClub || null);
+        setLoading(!contextClub);
+    }
+
     useEffect(() => {
-        const followed = JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
-        setIsFollowed(followed.includes(params.id));
+        const update = () => {
+            const followed = getFollowedClubIds();
+            setIsFollowed(Boolean(params.id && followed.includes(params.id)));
+        };
+        update();
+        return subscribeFollowedClubsChange(update);
     }, [params.id]);
 
     useEffect(() => {
         if (contextClub) {
-            setClub(contextClub);
+            setClub(prev => ({
+                ...contextClub,
+                events: prev?.id === contextClub.id ? (contextClub.events ?? prev.events) : contextClub.events,
+            }));
             setLoading(false);
             if (contextClub.category && appCategories) {
                 const matched = appCategories.find(c => c.name.toLowerCase() === contextClub.category.toLowerCase());
                 if (matched) setCategoryColor(matched.color);
             }
+        } else if (hasSynced) {
+            setClub(null);
+            setLoading(false);
         }
-    }, [contextClub, appCategories]);
+    }, [contextClub, appCategories, hasSynced]);
 
     const toggleFollow = () => {
-        const followed = JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
-        let newFollowed;
-        if (followed.includes(params.id)) {
-            newFollowed = followed.filter((id: string) => id !== params.id);
-            setIsFollowed(false);
-        } else {
-            newFollowed = [...followed, params.id];
-            setIsFollowed(true);
+        if (!params.id) return;
+        const followed = getFollowedClubIds();
+        const isCurrentlyFollowed = followed.includes(params.id);
+        const newFollowed = isCurrentlyFollowed
+            ? followed.filter(id => id !== params.id)
+            : [...followed, params.id];
+        const saved = saveFollowedClubIds(newFollowed);
+        setIsFollowed(!isCurrentlyFollowed);
+        const apiUrl = import.meta.env.VITE_API_URL;
+        if (apiUrl) {
+            void syncPushPreferences(apiUrl, { followedClubs: saved });
         }
-        localStorage.setItem('bcss_followed_clubs', JSON.stringify(newFollowed));
     };
 
     useEffect(() => {
-        if (!params.id) return;
+        const apiUrl = import.meta.env.VITE_API_URL;
+        if (!params.id || !apiUrl) {
+            setLoading(false);
+            return;
+        }
+        let active = true;
         const fetchDirect = async () => {
             try {
                 const [clubRes, catRes] = await Promise.all([
-                    fetch(`${import.meta.env.VITE_API_URL}/api/clubs/${params.id}`),
-                    fetch(`${import.meta.env.VITE_API_URL}/api/categories`)
+                    fetch(`${apiUrl}/api/clubs/${params.id}`),
+                    fetch(`${apiUrl}/api/categories`)
                 ]);
+                if (!active) return;
                 if (clubRes.ok) {
                     const clubData = await clubRes.json();
+                    if (!active) return;
                     if (clubData && !clubData.error) {
                         setClub(clubData);
                         if (catRes.ok) {
                             const categoriesData = await catRes.json();
-                            if (clubData?.category && Array.isArray(categoriesData)) {
+                            if (active && clubData?.category && Array.isArray(categoriesData)) {
                                 const matched = categoriesData.find((c: CategoryItem) => c.name.toLowerCase() === clubData.category.toLowerCase());
                                 if (matched) setCategoryColor(matched.color);
                             }
                         }
                     }
+                } else if (clubRes.status === 404) {
+                    setClub(null);
                 }
             } catch (err) {
                 console.error('Error fetching club directly:', err);
             } finally {
-                setLoading(false);
+                if (active) setLoading(false);
             }
         };
 
         fetchDirect();
 
         return () => {
-            document.title = 'BCSS Calendar';
+            active = false;
         };
     }, [params.id]);
 
@@ -244,9 +274,22 @@ export const ClubPage = () => {
                             <Calendar size={20} style={{ color: 'var(--bcss-red)' }} /> Upcoming Club Events
                         </h3>
 
-                        {club.events && club.events.length > 0 ? (() => {
+                        {(() => {
+                            const contextEvents = appEvents.filter((ev: EventItem) => ev.clubId === club.id);
+                            const sourceEvents = hasSynced
+                                ? contextEvents
+                                : (club.events && club.events.length > 0 ? club.events : contextEvents);
+
+                            if (sourceEvents.length === 0) {
+                                return (
+                                    <div style={{ padding: '36px', textAlign: 'center', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)' }}>
+                                        <p style={{ color: 'var(--text-muted)', fontSize: '0.98rem' }}>There are no upcoming events currently scheduled for this club.</p>
+                                    </div>
+                                );
+                            }
+
                             const now = new Date();
-                            const upcomingEvents = filterRecurringEvents(club.events).filter((ev: EventItem) => {
+                            const upcomingEvents = filterRecurringEvents(sourceEvents).filter((ev: EventItem) => {
                                 const start = new Date(ev.date);
                                 const end = ev.endDate ? new Date(ev.endDate) : null;
                                 if (end) {
@@ -278,10 +321,7 @@ export const ClubPage = () => {
                                             <div>
                                                 <div style={{ fontWeight: 800, fontSize: '1.1rem', marginBottom: '4px', color: 'var(--text-main)', fontFamily: 'var(--font-display)' }}>{ev.title}</div>
                                                 <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                                                    {isAllDayEvent(ev.date, ev.endDate)
-                                                        ? `${format(toSchoolTime(ev.date), 'EEEE, MMM do')} • ${isNoSchoolEvent(ev.tags) ? 'No School' : 'All Day'}`
-                                                        : `${format(toSchoolTime(ev.date), 'EEEE, MMM do • h:mm a')}${ev.endDate ? ` – ${format(toSchoolTime(ev.endDate), 'h:mm a')}` : ''}`
-                                                    }
+                                                    {`${format(toSchoolTime(ev.date), 'EEEE, MMM do')} · ${formatEventTime(ev.date, ev.endDate, ev.tags)}`}
                                                 </div>
                                             </div>
                                             <div style={{ color: 'var(--bcss-red)', fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -295,11 +335,7 @@ export const ClubPage = () => {
                                     <p style={{ color: 'var(--text-muted)', fontSize: '0.98rem' }}>There are no upcoming events currently scheduled for this club.</p>
                                 </div>
                             );
-                        })() : (
-                            <div style={{ padding: '36px', textAlign: 'center', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)' }}>
-                                <p style={{ color: 'var(--text-muted)', fontSize: '0.98rem' }}>There are no upcoming events currently scheduled for this club.</p>
-                            </div>
-                        )}
+                        })()}
                     </div>
                 </div>
             </div>

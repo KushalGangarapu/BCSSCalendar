@@ -34,6 +34,7 @@ export interface MetricsData {
     pageVisits?: number;
     clubCount?: number;
     eventCount?: number;
+    archivedEventCount?: number;
 }
 
 export interface DataContextType {
@@ -42,6 +43,12 @@ export interface DataContextType {
     categories: CategoryItem[];
     metrics: MetricsData;
     loading: boolean;
+    hasSynced: boolean;
+    archivedEventCount: number;
+    archiveCutoff: string | null;
+    archivedLoaded: boolean;
+    loadingArchived: boolean;
+    loadArchivedEvents: () => Promise<void>;
     refreshData: (resource?: string) => Promise<void>;
     addOptimisticEvent: (event: EventItem) => void;
     updateOptimisticEvent: (event: EventItem) => void;

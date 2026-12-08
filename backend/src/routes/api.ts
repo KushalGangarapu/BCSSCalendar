@@ -2,6 +2,7 @@ import express from 'express';
 import { login, logout, verifySession } from '../controllers/authController';
 import { getEvents, createEvent, deleteEvent, getEventById, updateEvent, getEventIcs } from '../controllers/eventsController';
 import { getClubs, createClub, updateClub, deleteClub, getCategories, deleteCategory, updateCategoryColor, getMetrics, incrementVisits, getClubById, getDashboardData, getBootstrapData, toggleClubFeatured } from '../controllers/contentController';
+import { getVapidPublicKey, subscribePush, updatePushPreferences, unsubscribePush, sendTestPush } from '../controllers/pushController';
 import { requireAuth } from '../middleware/authMiddleware';
 import { trackDevice, loginRateLimiter } from '../middleware/rateLimiter';
 
@@ -27,7 +28,14 @@ router.get('/events/:id/ics', getEventIcs);
 router.get('/metrics', getMetrics);
 router.post('/metrics/visit', incrementVisits);
 
+// Optional Web Push reminder routes
+router.get('/push/vapid-public-key', getVapidPublicKey);
+router.post('/push/subscribe', subscribePush);
+router.put('/push/preferences', updatePushPreferences);
+router.post('/push/unsubscribe', unsubscribePush);
+
 // Protected Admin routes
+router.post('/push/test', requireAuth, sendTestPush);
 router.post('/events', requireAuth, createEvent);
 router.put('/events/:id', requireAuth, updateEvent);
 router.delete('/events/:id', requireAuth, deleteEvent);

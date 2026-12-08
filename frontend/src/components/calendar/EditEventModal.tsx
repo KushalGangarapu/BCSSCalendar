@@ -6,10 +6,8 @@ import { DescriptionEditor } from '../common/DescriptionEditor';
 import { TimeInput } from '../common/TimeInput';
 import { useIsMobile } from '../../hooks/useIsMobile';
 import type { EventItem, ClubItem, CategoryItem } from '../../context/DataContext';
-import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, toSchoolTime, fromSchoolTime } from '../../utils/timeUtils';
+import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, toSchoolTime, fromSchoolTime, detectScheduleMode, type ScheduleMode } from '../../utils/timeUtils';
 import { isValidHHmm, addMinutesToTime, DURATION_OPTIONS } from '../../utils/timeInputUtils';
-
-type ScheduleMode = 'timed' | 'allDay' | 'observance' | 'holiday';
 
 interface EditEventModalProps {
     event: EventItem | null;
@@ -42,6 +40,7 @@ export const EditEventModal = ({
     const [selectedTags, setSelectedTags] = useState<string[]>([]);
     const [recurring, setRecurring] = useState<string>('');
     const [recurrenceEndDate, setRecurrenceEndDate] = useState('');
+    const [endTimeRevision, setEndTimeRevision] = useState(0);
 
     useEffect(() => {
         if (!event) return;
@@ -59,18 +58,16 @@ export const EditEventModal = ({
         const endDayStr = parsedEnd ? format(parsedEnd, 'yyyy-MM-dd') : '';
         const hours = parsedStart ? parsedStart.getHours() : 0;
         const minutes = parsedStart ? parsedStart.getMinutes() : 0;
-        const endIs17 = parsedEnd ? parsedEnd.getHours() === 17 && parsedEnd.getMinutes() === 0 : false;
 
-        let mode: ScheduleMode;
-        if (parsedStart && hours === 0 && minutes === 0) {
-            mode = (event.tags || []).some((t: string) => t.trim().toLowerCase() === 'no school') ? 'holiday' : 'observance';
-        } else if (parsedStart && hours === 8 && minutes === 0 && endIs17) {
-            mode = 'allDay';
-        } else {
-            mode = 'timed';
-            if (parsedStart) {
-                setTimeStr(`${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`);
-            }
+        const mode: ScheduleMode = parsedStart
+            ? detectScheduleMode(event.date, event.endDate, event.tags)
+            : 'timed';
+        if (mode === 'holiday' || mode === 'observance') {
+            setTimeStr('09:00');
+        } else if (mode === 'allDay') {
+            setTimeStr('08:00');
+        } else if (parsedStart) {
+            setTimeStr(`${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`);
         }
         setScheduleMode(mode);
         if (parsedStart) setDateStr(startDayStr);
@@ -78,8 +75,8 @@ export const EditEventModal = ({
         if (parsedEnd) {
             const endHours = parsedEnd.getHours();
             const endMinutes = parsedEnd.getMinutes();
-            const isEndTimeSpecific = (endHours !== 0 || endMinutes !== 0) && !(endHours === 23 && endMinutes === 59);
             const sameDay = startDayStr === endDayStr;
+            const isEndTimeSpecific = !(endHours === 23 && endMinutes === 59) && !(sameDay && endHours === 0 && endMinutes === 0);
 
             setEndTimeStr(mode === 'timed' && isEndTimeSpecific
                 ? `${String(endHours).padStart(2, '0')}:${String(endMinutes).padStart(2, '0')}`
@@ -94,16 +91,20 @@ export const EditEventModal = ({
         }
 
         setRecurrenceEndDate('');
+        let active = true;
         if (event.recurring && event.id) {
             fetch(`${import.meta.env.VITE_API_URL}/api/events/${event.id}`)
                 .then(r => (r.ok ? r.json() : null))
                 .then(data => {
-                    if (data?.recurrenceEndDate) {
+                    if (active && data?.recurrenceEndDate) {
                         setRecurrenceEndDate(format(toSchoolTime(data.recurrenceEndDate), 'yyyy-MM-dd'));
                     }
                 })
                 .catch(() => {});
         }
+        return () => {
+            active = false;
+        };
     }, [event]);
 
     if (!event) return null;
@@ -118,6 +119,7 @@ export const EditEventModal = ({
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (submitting) return;
         if (!title.trim()) {
             toast('Please provide an event title', 'error');
             return;
@@ -163,8 +165,15 @@ export const EditEventModal = ({
                 setSubmitting(false);
                 return;
             }
+            if (recurring && recurrenceEndDate && dateStr && recurrenceEndDate < dateStr) {
+                toast('Repeat Until Date must be on or after the event start date', 'error');
+                setSubmitting(false);
+                return;
+            }
 
-            const finalTags = selectedTags.filter(t => !MARKER_TAGS.includes(t));
+            const finalTags = selectedTags.filter(
+                t => !MARKER_TAGS.some(m => m.toLowerCase() === t.trim().toLowerCase())
+            );
             if (scheduleMode === 'observance') finalTags.push(OBSERVANCE_TAG);
             if (scheduleMode === 'holiday') finalTags.push(NO_SCHOOL_TAG);
 
@@ -304,6 +313,7 @@ export const EditEventModal = ({
                                 <label className="label">{scheduleMode === 'timed' ? 'Start Time *' : 'Hours'}</label>
                                 {scheduleMode === 'timed' ? (
                                     <TimeInput
+                                        key={`start-${event.id}`}
                                         value={timeStr}
                                         onChange={setTimeStr}
                                         required
@@ -330,7 +340,7 @@ export const EditEventModal = ({
                                                     <button
                                                         key={opt.label}
                                                         type="button"
-                                                        onClick={() => setEndTimeStr(target)}
+                                                        onClick={() => { setEndTimeStr(target); setEndTimeRevision(r => r + 1); }}
                                                         style={{
                                                             background: active ? 'var(--bcss-red-soft)' : 'var(--bg-secondary)',
                                                             border: active ? '1px solid var(--bcss-red)' : '1px solid var(--border)',
@@ -350,9 +360,10 @@ export const EditEventModal = ({
                                     )}
                                 </div>
                                 <TimeInput
+                                    key={`end-${event.id}-${endTimeRevision}`}
                                     value={endTimeStr}
                                     onChange={setEndTimeStr}
-                                    referenceStartTime={timeStr}
+                                    referenceStartTime={hasEndDate ? undefined : timeStr}
                                     allowClear
                                     placeholder="Optional (e.g. 4:30)"
                                     ariaLabel="End Time"
@@ -416,7 +427,7 @@ export const EditEventModal = ({
                     <div>
                         <label className="label">Categories & Tags</label>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                            {categories.map(cat => {
+                            {categories.filter(cat => !MARKER_TAGS.some(m => m.toLowerCase() === cat.name.trim().toLowerCase())).map(cat => {
                                 const selected = selectedTags.includes(cat.name);
                                 return (
                                     <button

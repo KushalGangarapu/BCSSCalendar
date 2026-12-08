@@ -1,6 +1,6 @@
 import type React from 'react';
 import { format } from 'date-fns';
-import { Trash2, Clock } from 'lucide-react';
+import { Trash2, Clock, Edit3 } from 'lucide-react';
 import type { EventItem } from '../../context/DataContext';
 import { isEventOnDay, formatEventTime, schoolDayKey } from '../../utils/timeUtils';
 import { RichDescription } from '../common/RichDescription';
@@ -18,7 +18,7 @@ interface DayViewProps {
 }
 
 export const DayView = ({
-    month, events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, getEventStyle
+    month, events, hovered, setHovered, onEventClick, isAdmin, handleDeleteEvent, handleEditEvent, getEventStyle
 }: DayViewProps) => {
     const selectedDay = month;
     const dateMatch = events.filter((ev: EventItem) => isEventOnDay(ev, selectedDay));
@@ -88,7 +88,7 @@ export const DayView = ({
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                         <span className="pill" style={{ background: style.background || 'var(--bcss-red)', color: '#fff', border: 'none', padding: '5px 12px', fontSize: '0.75rem', fontWeight: 800 }}>
-                                            {ev.club?.category || 'School Event'}
+                                            {ev.club?.category || ev.tags?.find(t => t.trim().toLowerCase() !== 'school event') || 'School Event'}
                                         </span>
                                     </div>
                                 </div>
@@ -98,13 +98,25 @@ export const DayView = ({
                                 )}
 
                                 {isAdmin && hovered?.id === ev.id && (
-                                    <button onClick={(e) => { e.stopPropagation(); handleDeleteEvent(ev); }} style={{
+                                    <div style={{
                                         position: 'absolute', right: '14px', bottom: '14px',
-                                        background: 'var(--bcss-red)', border: 'none', borderRadius: '6px',
-                                        padding: '7px', color: '#fff', cursor: 'pointer', display: 'flex', zIndex: 2,
+                                        display: 'flex', gap: '6px', zIndex: 2,
                                     }}>
-                                        <Trash2 size={14} />
-                                    </button>
+                                        {handleEditEvent && (
+                                            <button onClick={(e) => { e.stopPropagation(); handleEditEvent(ev); }} style={{
+                                                background: 'var(--text-main)', border: 'none', borderRadius: '6px',
+                                                padding: '7px', color: '#fff', cursor: 'pointer', display: 'flex',
+                                            }} title="Edit Event">
+                                                <Edit3 size={14} />
+                                            </button>
+                                        )}
+                                        <button onClick={(e) => { e.stopPropagation(); handleDeleteEvent(ev); }} style={{
+                                            background: 'var(--bcss-red)', border: 'none', borderRadius: '6px',
+                                            padding: '7px', color: '#fff', cursor: 'pointer', display: 'flex',
+                                        }} title="Delete Event">
+                                            <Trash2 size={14} />
+                                        </button>
+                                    </div>
                                 )}
                             </div>
                         );

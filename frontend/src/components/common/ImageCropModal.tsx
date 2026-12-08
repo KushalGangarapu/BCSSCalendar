@@ -127,7 +127,7 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
                         <ImageIcon size={13} /> Card preview
                     </div>
                     {previewStyle ? (
-                        <div style={{ ...previewStyle, width: '100%', aspectRatio: '21 / 9', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', background: 'var(--bg-secondary)' }} />
+                        <div style={{ ...previewStyle, width: '100%', aspectRatio: '21 / 9', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-secondary)' }} />
                     ) : (
                         <div style={{ width: '100%', aspectRatio: '21 / 9', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-strong)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 600, padding: '8px', textAlign: 'center' }}>
                             Preview available after resetting rotation

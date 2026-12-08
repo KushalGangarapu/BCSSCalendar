@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useId } from 'react';
 import { Clock, X } from 'lucide-react';
 import {
     splitTime12h,
@@ -36,6 +36,7 @@ export const TimeInput = ({
     const [parseError, setParseError] = useState(false);
     const [prevValue, setPrevValue] = useState(value);
     const inputRef = useRef<HTMLInputElement>(null);
+    const errorId = useId();
 
     if (value !== prevValue) {
         setPrevValue(value);
@@ -63,21 +64,28 @@ export const TimeInput = ({
                 setDraftText(null);
                 setUserPeriodOverride(null);
                 setParseError(false);
+                inputRef.current?.setCustomValidity('');
                 return true;
             }
             setDraftText(null);
             setParseError(false);
+            inputRef.current?.setCustomValidity('');
             return false;
         }
-        const parsed = parseTypedTime(trimmed, periodOverride ?? activePeriod, referenceStartTime);
+        const effectiveRef = (periodOverride !== undefined || userPeriodOverride !== null)
+            ? undefined
+            : referenceStartTime;
+        const parsed = parseTypedTime(trimmed, periodOverride ?? activePeriod, effectiveRef);
         if (parsed) {
             setUserPeriodOverride(null);
             onChange(parsed);
             setDraftText(null);
             setParseError(false);
+            inputRef.current?.setCustomValidity('');
             return true;
         }
         setParseError(true);
+        inputRef.current?.setCustomValidity('Enter a valid time (e.g. 6:50 or 3:00)');
         return false;
     };
 
@@ -111,20 +119,28 @@ export const TimeInput = ({
                 <input
                     ref={inputRef}
                     type="text"
-                    inputMode="numeric"
+                    inputMode="text"
                     aria-label={ariaLabel}
+                    aria-invalid={parseError}
+                    aria-describedby={parseError ? errorId : undefined}
                     required={required}
                     disabled={disabled}
                     placeholder={placeholder}
                     value={displayText}
                     onFocus={e => {
-                        setDraftText(formatClockPart12h(value));
-                        setParseError(false);
+                        if (draftText === null) {
+                            setDraftText(formatClockPart12h(value));
+                            setParseError(false);
+                            inputRef.current?.setCustomValidity('');
+                        }
                         e.currentTarget.select();
                     }}
                     onChange={e => {
                         setDraftText(e.target.value);
-                        if (parseError) setParseError(false);
+                        if (parseError) {
+                            setParseError(false);
+                            inputRef.current?.setCustomValidity('');
+                        }
                     }}
                     onBlur={() => {
                         if (draftText !== null) {
@@ -140,6 +156,7 @@ export const TimeInput = ({
                         } else if (e.key === 'Escape') {
                             setDraftText(null);
                             setParseError(false);
+                            inputRef.current?.setCustomValidity('');
                         }
                     }}
                     style={{
@@ -165,6 +182,7 @@ export const TimeInput = ({
                             setDraftText(null);
                             setUserPeriodOverride(null);
                             setParseError(false);
+                            inputRef.current?.setCustomValidity('');
                         }}
                         aria-label={`Clear ${ariaLabel}`}
                         title="Clear time"
@@ -209,7 +227,7 @@ export const TimeInput = ({
             </div>
 
             {parseError && (
-                <div style={{ fontSize: '0.74rem', color: 'var(--bcss-red)', fontWeight: 600, marginTop: '4px' }}>
+                <div id={errorId} role="alert" style={{ fontSize: '0.74rem', color: 'var(--bcss-red)', fontWeight: 600, marginTop: '4px' }}>
                     Enter a valid time (e.g. 6:50 or 3:00)
                 </div>
             )}

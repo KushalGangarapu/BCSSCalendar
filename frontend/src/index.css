@@ -271,7 +271,7 @@ a:hover {
 }
 
 @media (max-width: 768px) {
-  .input, select, textarea {
+  .input, select, textarea, .time-input-group input {
     font-size: 16px !important; /* Prevents Mobile Safari auto-zoom on input focus */
   }
 }

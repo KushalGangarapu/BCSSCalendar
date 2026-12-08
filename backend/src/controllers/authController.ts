@@ -7,17 +7,18 @@ import { jwtSecret, isProduction } from '../config';
 export const login = async (req: Request, res: Response): Promise<void> => {
     const { username, password } = req.body ?? {};
 
-    if (!username || !password) {
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
         res.status(400).json({ error: 'Username and password are required' });
         return;
     }
 
     try {
-        const user = await prisma.user.findUnique({ where: { username } });
+        const trimmedUsername = username.trim();
+        const user = await prisma.user.findUnique({ where: { username: trimmedUsername } });
 
-        // Always run a compare (against a dummy hash) so unknown usernames still take ~same time,
-        // reducing trivial username enumeration via response timing.
-        const dummyHash = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8pP2K6VZqC.b1kPZ.b1kPZ.b1kPZ.';
+        // Always run a compare (against a valid 60-char dummy hash) so unknown usernames still
+        // execute the full bcrypt work factor, reducing username enumeration via timing.
+        const dummyHash = '$2b$10$O/Dy1HBpcVjM/N6vpyXxbunkaVmVnKkC3UV6ek7ctwGg9xeRxPaKy';
         const isMatch = user
             ? await bcrypt.compare(password, user.password)
             : await bcrypt.compare(password, dummyHash);

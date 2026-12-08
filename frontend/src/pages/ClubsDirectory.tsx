@@ -1,30 +1,36 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Heart, Filter, ChevronDown, ChevronUp, X } from 'lucide-react';
+import { Search, Heart, Filter, ChevronDown, ChevronUp, X, Share2 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { SkeletonClubCard } from '../components/Skeleton';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { useAppData } from '../hooks/useAppData';
+import { useToast } from '../hooks/useToast';
 import { MARKER_TAGS } from '../utils/timeUtils';
 import { rankAndFilter } from '../utils/searchUtils';
+import { getFollowedClubIds, saveFollowedClubIds, subscribeFollowedClubsChange, buildFollowShareUrl } from '../utils/followUtils';
+import { syncPushPreferences } from '../utils/pushUtils';
 
 export const ClubsDirectory = () => {
     usePageTitle('Clubs Directory');
-    const { clubs, categories, loading } = useAppData();
+    const { clubs, categories, loading, hasSynced } = useAppData();
+    const { toast } = useToast();
     const [activeCategory, setActiveCategory] = useState<string>('All');
     const [searchQuery, setSearchQuery] = useState('');
-    const [followedClubIds, setFollowedClubIds] = useState<string[]>(() => {
-        try {
-            return JSON.parse(localStorage.getItem('bcss_followed_clubs') || '[]');
-        } catch {
-            return [];
-        }
-    });
+    const [followedClubIds, setFollowedClubIds] = useState<string[]>(() => getFollowedClubIds());
     const [dropdownOpen, setDropdownOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const navigate = useNavigate();
     const isMobile = useIsMobile();
+
+    const shareableFollowedIds = hasSynced
+        ? followedClubIds.filter(id => clubs.some(c => c.id === id))
+        : followedClubIds;
+
+    useEffect(() => {
+        return subscribeFollowedClubsChange(() => setFollowedClubIds(getFollowedClubIds()));
+    }, []);
 
     useEffect(() => {
         const handleClickOutside = (e: MouseEvent | TouchEvent) => {
@@ -42,14 +48,25 @@ export const ClubsDirectory = () => {
 
     const toggleFollow = (e: React.MouseEvent, clubId: string) => {
         e.stopPropagation();
-        let updated;
-        if (followedClubIds.includes(clubId)) {
-            updated = followedClubIds.filter(id => id !== clubId);
-        } else {
-            updated = [...followedClubIds, clubId];
+        const updated = followedClubIds.includes(clubId)
+            ? followedClubIds.filter(id => id !== clubId)
+            : [...followedClubIds, clubId];
+        const saved = saveFollowedClubIds(updated);
+        setFollowedClubIds(saved);
+        const apiUrl = import.meta.env.VITE_API_URL;
+        if (apiUrl) {
+            void syncPushPreferences(apiUrl, { followedClubs: saved });
         }
-        setFollowedClubIds(updated);
-        localStorage.setItem('bcss_followed_clubs', JSON.stringify(updated));
+    };
+
+    const handleShareFollowed = async () => {
+        const url = buildFollowShareUrl(shareableFollowedIds);
+        try {
+            await navigator.clipboard.writeText(url);
+            toast(`Copied link for ${shareableFollowedIds.length} followed club${shareableFollowedIds.length === 1 ? '' : 's'}!`);
+        } catch {
+            window.prompt('Copy your followed clubs sync link:', url);
+        }
     };
 
     const categoryFilteredClubs = [...clubs]
@@ -175,6 +192,7 @@ export const ClubsDirectory = () => {
                                     role="button"
                                     tabIndex={0}
                                     onClick={() => { setActiveCategory('All'); setDropdownOpen(false); }}
+                                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveCategory('All'); setDropdownOpen(false); } }}
                                     style={{
                                         display: 'flex',
                                         alignItems: 'center',
@@ -210,7 +228,7 @@ export const ClubsDirectory = () => {
                                 </div>
 
                                 {/* Category Options (reserved event marker names never describe clubs) */}
-                                {categories.filter(cat => !MARKER_TAGS.includes(cat.name)).map(cat => {
+                                {categories.filter(cat => !MARKER_TAGS.some(m => m.toLowerCase() === cat.name.trim().toLowerCase())).map(cat => {
                                     const isSelected = activeCategory === cat.name;
                                     return (
                                         <div
@@ -218,6 +236,7 @@ export const ClubsDirectory = () => {
                                             role="button"
                                             tabIndex={0}
                                             onClick={() => { setActiveCategory(cat.name); setDropdownOpen(false); }}
+                                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveCategory(cat.name); setDropdownOpen(false); } }}
                                             style={{
                                                 display: 'flex',
                                                 alignItems: 'center',
@@ -256,6 +275,30 @@ export const ClubsDirectory = () => {
                             </div>
                         )}
                     </div>
+
+                    {shareableFollowedIds.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={handleShareFollowed}
+                            className="btn btn-outline"
+                            style={{
+                                height: '42px',
+                                padding: '0 16px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '8px',
+                                borderRadius: '10px',
+                                fontWeight: 800,
+                                fontSize: '0.86rem',
+                                width: isMobile ? '100%' : 'auto',
+                            }}
+                            title="Copy shareable link to sync your followed clubs on another device"
+                        >
+                            <Share2 size={15} style={{ color: 'var(--bcss-red)' }} />
+                            Share Followed ({shareableFollowedIds.length})
+                        </button>
+                    )}
                 </div>
             </div>
 

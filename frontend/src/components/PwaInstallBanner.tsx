@@ -11,6 +11,30 @@ interface NavigatorWithPwa extends Navigator {
     getInstalledRelatedApps?: () => Promise<Array<{ id?: string; platform?: string; url?: string }>>;
 }
 
+const getStoredFlag = (key: string): string | null => {
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+};
+
+const setStoredFlag = (key: string, value: string) => {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // Ignore storage errors in restricted browsing modes
+    }
+};
+
+const removeStoredFlag = (key: string) => {
+    try {
+        localStorage.removeItem(key);
+    } catch {
+        // Ignore storage errors in restricted browsing modes
+    }
+};
+
 export const PwaInstallBanner = () => {
     const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
     const [isVisible, setIsVisible] = useState(false);
@@ -33,7 +57,7 @@ export const PwaInstallBanner = () => {
         }
 
         // 2. If user already explicitly dismissed the banner, don't show
-        if (localStorage.getItem('bcss_pwa_dismissed') === 'true') {
+        if (getStoredFlag('bcss_pwa_dismissed') === 'true') {
             return;
         }
 
@@ -52,11 +76,11 @@ export const PwaInstallBanner = () => {
         const promptHandler = (e: Event) => {
             // If already in standalone or user dismissed, ignore
             if (checkStandalone()) return;
-            if (localStorage.getItem('bcss_pwa_dismissed') === 'true') return;
+            if (getStoredFlag('bcss_pwa_dismissed') === 'true') return;
 
             // Browser firing beforeinstallprompt is the source of truth that the app
             // is eligible for installation (clears any stale previous install flag)
-            localStorage.removeItem('bcss_pwa_installed');
+            removeStoredFlag('bcss_pwa_installed');
 
             e.preventDefault();
             setDeferredPrompt(e as BeforeInstallPromptEvent);
@@ -64,7 +88,7 @@ export const PwaInstallBanner = () => {
         };
 
         const installHandler = () => {
-            localStorage.setItem('bcss_pwa_installed', 'true');
+            setStoredFlag('bcss_pwa_installed', 'true');
             setIsVisible(false);
             setDeferredPrompt(null);
         };
@@ -89,7 +113,7 @@ export const PwaInstallBanner = () => {
         console.log(`PWA install outcome: ${outcome}`);
         
         if (outcome === 'accepted') {
-            localStorage.setItem('bcss_pwa_installed', 'true');
+            setStoredFlag('bcss_pwa_installed', 'true');
         }
         
         setDeferredPrompt(null);
@@ -97,7 +121,7 @@ export const PwaInstallBanner = () => {
     };
 
     const handleDismiss = () => {
-        localStorage.setItem('bcss_pwa_dismissed', 'true');
+        setStoredFlag('bcss_pwa_dismissed', 'true');
         setIsVisible(false);
     };
 

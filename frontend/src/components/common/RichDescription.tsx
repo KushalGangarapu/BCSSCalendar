@@ -19,12 +19,13 @@ export const RichDescription: React.FC<RichDescriptionProps> = ({ content, class
                 remarkPlugins={[remarkGfm]}
                 components={{
                     a: ({ href, children, ...props }) => {
-                        const safe = isSafeUrl(href);
-                        const finalHref = safe ? href : '#';
+                        if (!isSafeUrl(href)) {
+                            return <span>{children}</span>;
+                        }
 
                         return (
                             <a
-                                href={finalHref}
+                                href={href}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="event-inline-link"

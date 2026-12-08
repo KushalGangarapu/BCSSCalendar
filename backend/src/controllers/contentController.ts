@@ -1,7 +1,10 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
+import { toZonedTime, fromZonedTime } from 'date-fns-tz';
+import { format } from 'date-fns';
 import { prisma } from '../prismaClient';
 import { clearCache, getCache, setCache } from '../utils/cache';
+import { SCHOOL_TZ, getArchiveCutoffDate, buildActiveEventsWhere, buildArchivedEventsWhere, buildUpcomingEventsWhere } from '../utils/archiveUtils';
 
 // Recurring series are identified by seriesId when present, falling back to
 // title + clubId + cadence for legacy rows where seriesId is null.
@@ -24,14 +27,27 @@ const countDistinctSeries = <T extends { seriesId?: string | null; title: string
     return count;
 };
 
+const isUpcomingEventAt = (e: { date: Date | string; endDate?: Date | string | null }, now: Date): boolean => {
+    const start = e.date instanceof Date ? e.date : new Date(e.date);
+    const end = e.endDate ? (e.endDate instanceof Date ? e.endDate : new Date(e.endDate)) : null;
+    if (end) return end >= now;
+    const zoned = toZonedTime(start, SCHOOL_TZ);
+    if (zoned.getHours() === 0 && zoned.getMinutes() === 0) {
+        const dayKey = format(zoned, 'yyyy-MM-dd');
+        return fromZonedTime(`${dayKey}T23:59:59.999`, SCHOOL_TZ) >= now;
+    }
+    return start.getTime() + 60 * 60 * 1000 >= now.getTime();
+};
+
 const countUpcomingEvents = async (now: Date): Promise<number> => {
-    const upcoming = await prisma.event.findMany({
+    const dayStartLookback = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const candidates = await prisma.event.findMany({
         where: {
-            OR: [{ date: { gte: now } }, { endDate: { gte: now } }],
+            OR: [{ date: { gte: dayStartLookback } }, { endDate: { gte: now } }],
         },
-        select: { seriesId: true, title: true, clubId: true, recurring: true },
+        select: { date: true, endDate: true, seriesId: true, title: true, clubId: true, recurring: true },
     });
-    return countDistinctSeries(upcoming);
+    return countDistinctSeries(candidates.filter((e) => isUpcomingEventAt(e, now)));
 };
 
 type NormalizeResult = { ok: true; value: string | null } | { ok: false; error: string };
@@ -59,7 +75,7 @@ const normalizeInstagramLink = (raw: unknown): NormalizeResult => {
         return { ok: true, value: cleaned };
     }
 
-    if (/^(?:www\.)?instagram\.com\/\S+$/i.test(cleaned)) {
+    if (/^(?:www\.)?(?:instagram\.com|instagr\.am)\/\S+$/i.test(cleaned)) {
         const candidate = `https://${cleaned}`;
         if (!isValidHttpUrl(candidate)) {
             return { ok: false, error: 'Invalid Instagram URL' };
@@ -67,7 +83,7 @@ const normalizeInstagramLink = (raw: unknown): NormalizeResult => {
         return { ok: true, value: candidate };
     }
 
-    const handle = cleaned.replace(/^@+/, '');
+    const handle = cleaned.replace(/^@+/, '').replace(/\/+$/, '');
     if (/^[a-zA-Z0-9._]{1,64}$/.test(handle)) {
         return { ok: true, value: `https://instagram.com/${handle}` };
     }
@@ -95,6 +111,11 @@ const normalizeDiscordLink = (raw: unknown): NormalizeResult => {
             return { ok: false, error: 'Invalid Discord URL' };
         }
         return { ok: true, value: candidate };
+    }
+
+    const inviteMatch = cleaned.match(/^\/?invite\/([a-zA-Z0-9-]{2,32})$/i);
+    if (inviteMatch) {
+        return { ok: true, value: `https://discord.gg/${inviteMatch[1]}` };
     }
 
     if (/^[a-zA-Z0-9-]{2,32}$/.test(cleaned)) {
@@ -307,9 +328,10 @@ export const toggleClubFeatured = async (req: Request, res: Response) => {
 export const deleteClub = async (req: Request, res: Response) => {
     try {
         const id = req.params.id as string;
-        // Delete associated events first
-        await prisma.event.deleteMany({ where: { clubId: id as string } });
-        await prisma.club.delete({ where: { id } });
+        await prisma.$transaction([
+            prisma.event.deleteMany({ where: { clubId: id } }),
+            prisma.club.delete({ where: { id } }),
+        ]);
         clearCache();
         res.json({ message: 'Club deleted' });
     } catch (error: any) {
@@ -336,7 +358,7 @@ export const getCategories = async (req: Request, res: Response) => {
 
 export const deleteCategory = async (req: Request, res: Response) => {
     try {
-        const categoryName = decodeURIComponent(req.params.name as string);
+        const categoryName = req.params.name as string;
 
         await prisma.$transaction(async (tx) => {
             const clubs = await tx.club.findMany({
@@ -382,7 +404,7 @@ export const deleteCategory = async (req: Request, res: Response) => {
 
 export const updateCategoryColor = async (req: Request, res: Response) => {
     try {
-        const categoryName = decodeURIComponent(req.params.name as string);
+        const categoryName = req.params.name as string;
         const { color } = req.body ?? {};
 
         if (!color) {
@@ -458,9 +480,7 @@ export const getDashboardData = async (req: Request, res: Response) => {
             return;
         }
 
-        const now = Date.now();
-        const oneHourAgo = new Date(now - 60 * 60 * 1000);
-        const today = new Date(now);
+        const today = new Date();
 
         const [metrics, clubs, events, categories] = await Promise.all([
             // 1. Metrics
@@ -474,20 +494,15 @@ export const getDashboardData = async (req: Request, res: Response) => {
                 eventCount: ec,
             })),
 
-            // 2. Clubs (featured)
+            // 2. Clubs (featured first)
             prisma.club.findMany({
-                orderBy: { name: 'asc' },
+                orderBy: [{ isFeatured: 'desc' }, { name: 'asc' }],
                 take: 3,
             }),
 
             // 3. Upcoming Events
             prisma.event.findMany({
-                where: {
-                    OR: [
-                        { date: { gte: oneHourAgo } },
-                        { endDate: { gte: today } },
-                    ],
-                },
+                where: buildUpcomingEventsWhere(today),
                 include: { club: true },
                 orderBy: { date: 'asc' },
                 take: 10,
@@ -515,19 +530,23 @@ export const getDashboardData = async (req: Request, res: Response) => {
     }
 };
 
-export const fetchFullBootstrapPayload = async () => {
+export const fetchFullBootstrapPayload = async (includeArchived = false) => {
     const now = new Date();
-    const [events, clubs, categories, metricsRecord, clubCount] = await Promise.all([
-        prisma.event.findMany({ include: { club: true }, orderBy: { date: 'asc' } }),
+    const archiveCutoff = getArchiveCutoffDate(now);
+    const eventWhere = includeArchived ? {} : buildActiveEventsWhere(archiveCutoff);
+
+    const [events, clubs, categories, metricsRecord, clubCount, archivedEventCount] = await Promise.all([
+        prisma.event.findMany({ where: eventWhere, include: { club: true }, orderBy: { date: 'asc' } }),
         prisma.club.findMany({ orderBy: { name: 'asc' } }),
         prisma.category.findMany({ orderBy: { name: 'asc' } }),
         prisma.metrics.findFirst(),
         prisma.club.count(),
+        includeArchived ? Promise.resolve(0) : prisma.event.count({ where: buildArchivedEventsWhere(archiveCutoff) }),
     ]);
 
     // Reuse the already-fetched rows instead of a second query
     const eventCount = countDistinctSeries(
-        events.filter(e => new Date(e.date) >= now || (e.endDate && new Date(e.endDate) >= now))
+        events.filter(e => isUpcomingEventAt(e, now))
     );
 
     return {
@@ -537,22 +556,27 @@ export const fetchFullBootstrapPayload = async () => {
         metrics: {
             pageVisits: metricsRecord?.activeUsers || 0,
             clubCount,
-            eventCount
+            eventCount,
+            archivedEventCount,
         },
+        archiveCutoff: archiveCutoff.toISOString(),
+        includeArchived,
         version: Date.now()
     };
 };
 
 export const getBootstrapData = async (req: Request, res: Response) => {
     try {
-        const cached = getCache('bootstrap');
+        const includeArchived = req.query.includeArchived === 'true';
+        const cacheKey = includeArchived ? 'bootstrap_all' : 'bootstrap_active';
+        const cached = getCache(cacheKey);
         if (cached) {
             res.setHeader('X-Cache', 'HIT');
             return res.json(cached);
         }
 
-        const bootstrapData = await fetchFullBootstrapPayload();
-        setCache('bootstrap', bootstrapData);
+        const bootstrapData = await fetchFullBootstrapPayload(includeArchived);
+        setCache(cacheKey, bootstrapData);
         res.setHeader('X-Cache', 'MISS');
         res.json(bootstrapData);
     } catch (error) {

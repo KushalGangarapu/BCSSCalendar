@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, Clock, Tag, ChevronDown, Sparkles } from 'lucide-react';
 import { format } from 'date-fns';
 import { Helmet } from 'react-helmet-async';
 import { generateGoogleCalendarUrl, getAppleCalendarUrl } from '../utils/calendarExport';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { useAppData } from '../hooks/useAppData';
 import type { EventItem } from '../context/DataContext';
 import { isSameRecurringSeries } from '../utils/recurringUtils';
@@ -19,47 +20,95 @@ interface EventDetail extends EventItem {
 export const EventPage = () => {
     const params = useParams();
     const navigate = useNavigate();
-    const { events, categories: appCategories, loading: appLoading } = useAppData();
+    const isMobile = useIsMobile();
+    const { events, categories: appCategories, hasSynced } = useAppData();
 
     const contextEvent = events.find(e => e.id === params.id) as EventDetail | undefined;
     const [event, setEvent] = useState<EventDetail | null>(contextEvent || null);
     usePageTitle(event?.title ? event.title : 'Event Details');
     const [categories, setCategories] = useState<{ name: string, color: string }[]>(appCategories || []);
-    const [loading, setLoading] = useState(!contextEvent && appLoading);
+    const [loading, setLoading] = useState(!contextEvent);
+    const [prevId, setPrevId] = useState(params.id);
     const [showExportDropdown, setShowExportDropdown] = useState(false);
+    const exportMenuRef = useRef<HTMLDivElement>(null);
+    const hadContextEventRef = useRef<{ id: string | undefined; present: boolean }>({
+        id: params.id,
+        present: Boolean(contextEvent),
+    });
+
+    if (params.id !== prevId) {
+        setPrevId(params.id);
+        setEvent(contextEvent || null);
+        setLoading(!contextEvent);
+        setShowExportDropdown(false);
+    }
 
     useEffect(() => {
+        if (!showExportDropdown) return;
+        const onOutside = (e: MouseEvent | TouchEvent) => {
+            if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+                setShowExportDropdown(false);
+            }
+        };
+        document.addEventListener('mousedown', onOutside);
+        document.addEventListener('touchstart', onOutside);
+        return () => {
+            document.removeEventListener('mousedown', onOutside);
+            document.removeEventListener('touchstart', onOutside);
+        };
+    }, [showExportDropdown]);
+
+    useEffect(() => {
+        if (hadContextEventRef.current.id !== params.id) {
+            hadContextEventRef.current = { id: params.id, present: Boolean(contextEvent) };
+        }
         if (contextEvent) {
-            setEvent(contextEvent);
+            hadContextEventRef.current = { id: params.id, present: true };
+            setEvent(prev => ({
+                ...contextEvent,
+                recurrenceEndDate: prev?.id === contextEvent.id
+                    ? (contextEvent.recurrenceEndDate ?? prev.recurrenceEndDate)
+                    : contextEvent.recurrenceEndDate,
+            }));
             setLoading(false);
+        } else if (hasSynced && hadContextEventRef.current.present) {
+            setEvent(null);
         }
         if (appCategories && appCategories.length > 0) {
             setCategories(appCategories);
         }
-    }, [contextEvent, appCategories]);
+    }, [contextEvent, appCategories, hasSynced, params.id]);
 
     useEffect(() => {
-        if (!params.id) return;
+        const apiUrl = import.meta.env.VITE_API_URL;
+        if (!params.id || !apiUrl) {
+            setLoading(false);
+            return;
+        }
+        let active = true;
         const fetchDirect = async () => {
             try {
-                const res = await fetch(`${import.meta.env.VITE_API_URL}/api/events/${params.id}`);
+                const res = await fetch(`${apiUrl}/api/events/${params.id}`);
+                if (!active) return;
                 if (res.ok) {
                     const data = await res.json();
-                    if (data && !data.error) {
+                    if (active && data && !data.error) {
                         setEvent(data);
                     }
+                } else if (res.status === 404) {
+                    setEvent(null);
                 }
             } catch (err) {
                 console.error('Error fetching event directly:', err);
             } finally {
-                setLoading(false);
+                if (active) setLoading(false);
             }
         };
 
         fetchDirect();
 
         return () => {
-            document.title = 'BCSS Calendar';
+            active = false;
         };
     }, [params.id]);
 
@@ -165,7 +214,7 @@ export const EventPage = () => {
                             )}
                         </div>
 
-                        <div style={{ position: 'relative' }}>
+                        <div ref={exportMenuRef} style={{ position: 'relative' }}>
                             <button 
                                 onClick={() => setShowExportDropdown(!showExportDropdown)}
                                 className="btn btn-outline"
@@ -183,7 +232,8 @@ export const EventPage = () => {
                                 <div style={{
                                     position: 'absolute',
                                     top: '100%',
-                                    right: 0,
+                                    left: isMobile ? 0 : 'auto',
+                                    right: isMobile ? 'auto' : 0,
                                     marginTop: '8px',
                                     background: '#FFFFFF',
                                     border: '1px solid var(--border-strong)',

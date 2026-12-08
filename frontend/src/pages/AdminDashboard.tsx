@@ -13,7 +13,7 @@ import { filterRecurringEvents, isSameRecurringSeries } from '../utils/recurring
 import { normalizeSocialUrl } from '../utils/linkUtils';
 import { DescriptionEditor } from '../components/common/DescriptionEditor';
 import { TimeInput } from '../components/common/TimeInput';
-import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, formatEventTime, getTagPillColor, toSchoolTime, fromSchoolTime, isUnrecognizedTimeZone, isAllDayEvent, endOfSchoolDay } from '../utils/timeUtils';
+import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, formatEventTime, getTagPillColor, toSchoolTime, fromSchoolTime, isUnrecognizedTimeZone, isAllDayEvent, endOfSchoolDay, detectScheduleMode, type ScheduleMode } from '../utils/timeUtils';
 import { isValidHHmm, addMinutesToTime, DURATION_OPTIONS } from '../utils/timeInputUtils';
 import { rankAndFilter } from '../utils/searchUtils';
 import { format } from 'date-fns';
@@ -23,13 +23,20 @@ type Club = ClubItem;
 type Tab = 'events' | 'clubs';
 type EventTimeFilter = 'upcoming' | 'past' | 'all';
 
-type ScheduleMode = 'timed' | 'allDay' | 'observance' | 'holiday';
-
 export const AdminDashboard = () => {
     usePageTitle('Admin Dashboard');
     const isMobile = useIsMobile();
     const [tab, setTab] = useState<Tab>('events');
-    const { events, clubs, categories, refreshData } = useAppData();
+    const {
+        events,
+        clubs,
+        categories,
+        refreshData,
+        archivedEventCount,
+        archivedLoaded,
+        loadingArchived,
+        loadArchivedEvents,
+    } = useAppData();
 
     // Event form state
     const [title, setTitle] = useState('');
@@ -46,6 +53,7 @@ export const AdminDashboard = () => {
     const [eventTags, setEventTags] = useState<string[]>([]);
     const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
     const [formSessionKey, setFormSessionKey] = useState(0);
+    const [endTimeRevision, setEndTimeRevision] = useState(0);
 
     // Event list filter state
     const [eventTimeFilter, setEventTimeFilter] = useState<EventTimeFilter>('upcoming');
@@ -74,8 +82,16 @@ export const AdminDashboard = () => {
     const [cropFile, setCropFile] = useState<File | null>(null);
 
     const [submitting, setSubmitting] = useState(false);
+    const colorTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
     const navigate = useNavigate();
     const { toast } = useToast();
+
+    useEffect(() => {
+        const timers = colorTimersRef.current;
+        return () => {
+            Object.values(timers).forEach(clearTimeout);
+        };
+    }, []);
 
     useEffect(() => {
         fetch(`${import.meta.env.VITE_API_URL}/api/auth/verify`, { credentials: 'include' })
@@ -83,8 +99,15 @@ export const AdminDashboard = () => {
             .catch(() => navigate('/admin'));
     }, [navigate]);
 
+    useEffect(() => {
+        if ((eventTimeFilter === 'past' || eventTimeFilter === 'all') && archivedEventCount > 0 && !archivedLoaded) {
+            void loadArchivedEvents();
+        }
+    }, [eventTimeFilter, archivedEventCount, archivedLoaded, loadArchivedEvents]);
+
     const handleEventSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (submitting) return;
         setSubmitting(true);
         try {
             let dt: Date;
@@ -120,8 +143,14 @@ export const AdminDashboard = () => {
                 toast('End date/time must be on or after the start date/time', 'error');
                 return;
             }
+            if (recurring && recurrenceEndDate && date && recurrenceEndDate < date) {
+                toast('Repeat Until Date must be on or after the event start date', 'error');
+                return;
+            }
 
-            const finalTags = eventTags.filter(t => !MARKER_TAGS.includes(t));
+            const finalTags = eventTags.filter(
+                t => !MARKER_TAGS.some(m => m.toLowerCase() === t.trim().toLowerCase())
+            );
             if (scheduleMode === 'observance') finalTags.push(OBSERVANCE_TAG);
             if (scheduleMode === 'holiday') finalTags.push(NO_SCHOOL_TAG);
 
@@ -143,7 +172,7 @@ export const AdminDashboard = () => {
                     title,
                     date: dt.toISOString(),
                     endDate: endDt?.toISOString() || null,
-                    recurrenceEndDate: recurrenceEndDate ? fromSchoolTime(`${recurrenceEndDate}T23:59:59`).toISOString() : null,
+                    recurrenceEndDate: recurring && recurrenceEndDate ? fromSchoolTime(`${recurrenceEndDate}T23:59:59`).toISOString() : null,
                     description: description || null,
                     clubId: clubId || null,
                     recurring: recurring || null,
@@ -171,20 +200,26 @@ export const AdminDashboard = () => {
             allFuture = window.confirm('This is a recurring event series.\n\nClick OK to ALSO delete ALL FUTURE occurrences.\nClick Cancel to ONLY delete this specific date.');
         }
 
-        const r = await fetch(`${import.meta.env.VITE_API_URL}/api/events/${event.id}?allFuture=${allFuture}`, { method: 'DELETE', credentials: 'include' });
-        if (r.ok) {
-            toast(allFuture ? 'Event series deleted' : 'Event deleted');
-            if (editingEvent && (editingEvent.id === event.id || (allFuture && isSameRecurringSeries(event, editingEvent)))) {
-                resetEventForm();
+        try {
+            const r = await fetch(`${import.meta.env.VITE_API_URL}/api/events/${event.id}?allFuture=${allFuture}`, { method: 'DELETE', credentials: 'include' });
+            if (r.ok) {
+                toast(allFuture ? 'Event series deleted' : 'Event deleted');
+                if (editingEvent && (editingEvent.id === event.id || (allFuture && isSameRecurringSeries(event, editingEvent)))) {
+                    resetEventForm();
+                }
+                refreshData('all').catch(() => {});
+            } else {
+                const d = await r.json().catch(() => ({}));
+                toast(d.error || 'Failed to delete', 'error');
             }
-            refreshData('events').catch(() => {});
-        } else {
-            toast('Failed to delete', 'error');
+        } catch {
+            toast('Network error deleting event', 'error');
         }
     };
 
     const handleClubSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (submitting) return;
         const normalizedInsta = clubInsta.trim() ? normalizeSocialUrl(clubInsta, 'instagram') : null;
         if (clubInsta.trim() && !normalizedInsta) {
             toast('Invalid Instagram URL or handle (e.g. @handle or https://instagram.com/...)', 'error');
@@ -196,8 +231,16 @@ export const AdminDashboard = () => {
             return;
         }
 
+        const finalCategory = (clubCategory === '__custom__' ? customCategory : clubCategory).trim();
+        if (!finalCategory) {
+            toast('Please select or enter a club category', 'error');
+            return;
+        }
+        if (MARKER_TAGS.some(m => m.toLowerCase() === finalCategory.toLowerCase())) {
+            toast(`"${finalCategory}" is a reserved schedule marker tag, not a club category`, 'error');
+            return;
+        }
         setSubmitting(true);
-        const finalCategory = clubCategory === '__custom__' ? customCategory : clubCategory;
         const body = {
             name: clubName,
             category: finalCategory,
@@ -249,34 +292,76 @@ export const AdminDashboard = () => {
 
     const handleDeleteClub = async (id: string) => {
         if (!window.confirm('Delete this club and all its events?')) return;
-        const r = await fetch(`${import.meta.env.VITE_API_URL}/api/clubs/${id}`, { method: 'DELETE', credentials: 'include' });
-        if (r.ok) { toast('Club deleted'); refreshData('clubs'); }
-        else toast('Failed to delete', 'error');
+        try {
+            const r = await fetch(`${import.meta.env.VITE_API_URL}/api/clubs/${id}`, { method: 'DELETE', credentials: 'include' });
+            if (r.ok) {
+                toast('Club deleted');
+                if (editingClub?.id === id) {
+                    resetClubForm();
+                }
+                if (editingEvent?.clubId === id) {
+                    resetEventForm();
+                }
+                refreshData('all').catch(() => {});
+            } else {
+                const d = await r.json().catch(() => ({}));
+                toast(d.error || 'Failed to delete', 'error');
+            }
+        } catch {
+            toast('Network error deleting club', 'error');
+        }
     };
 
     const handleDeleteCategory = async (category: string) => {
         if (!window.confirm(`Delete category "${category}" AND all its clubs and events? This cannot be undone.`)) return;
-        const r = await fetch(`${import.meta.env.VITE_API_URL}/api/categories/${encodeURIComponent(category)}`, { method: 'DELETE', credentials: 'include' });
-        if (r.ok) {
-            toast('Category deleted');
-            refreshData('all');
-        } else {
-            toast('Failed to delete category', 'error');
+        try {
+            const r = await fetch(`${import.meta.env.VITE_API_URL}/api/categories/${encodeURIComponent(category)}`, { method: 'DELETE', credentials: 'include' });
+            if (r.ok) {
+                toast('Category deleted');
+                if (editingClub && editingClub.category === category) {
+                    resetClubForm();
+                } else if (clubCategory === category) {
+                    setClubCategory('');
+                }
+                const editingEventCategory = editingEvent?.club?.category
+                    || clubs.find(c => c.id === editingEvent?.clubId)?.category;
+                if (editingEvent && editingEventCategory === category) {
+                    resetEventForm();
+                }
+                setEventTags(prev => prev.filter(t => t !== category));
+                if (eventCategoryFilter === category) {
+                    setEventCategoryFilter('');
+                }
+                if (clubCategoryFilter === category) {
+                    setClubCategoryFilter('');
+                }
+                refreshData('all').catch(() => {});
+            } else {
+                const d = await r.json().catch(() => ({}));
+                toast(d.error || 'Failed to delete category', 'error');
+            }
+        } catch {
+            toast('Network error deleting category', 'error');
         }
     };
 
     const handleUpdateCategoryColor = async (categoryName: string, color: string) => {
-        const r = await fetch(`${import.meta.env.VITE_API_URL}/api/categories/${encodeURIComponent(categoryName)}/color`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ color })
-        });
-        if (r.ok) {
-            toast('Category color updated');
-            refreshData('categories');
-        } else {
-            toast('Failed to update color', 'error');
+        try {
+            const r = await fetch(`${import.meta.env.VITE_API_URL}/api/categories/${encodeURIComponent(categoryName)}/color`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({ color })
+            });
+            if (r.ok) {
+                toast('Category color updated');
+                refreshData('categories').catch(() => {});
+            } else {
+                const d = await r.json().catch(() => ({}));
+                toast(d.error || 'Failed to update color', 'error');
+            }
+        } catch {
+            toast('Network error updating color', 'error');
         }
     };
 
@@ -300,13 +385,12 @@ export const AdminDashboard = () => {
         const minutes = d.getMinutes();
         const ed = event.endDate ? toSchoolTime(event.endDate) : null;
 
-        let detectedMode: ScheduleMode;
-        if (hours === 0 && minutes === 0) {
-            detectedMode = (event.tags || []).some((t: string) => t.trim().toLowerCase() === 'no school') ? 'holiday' : 'observance';
-        } else if (hours === 8 && minutes === 0 && ed && ed.getHours() === 17 && ed.getMinutes() === 0) {
-            detectedMode = 'allDay';
+        const detectedMode: ScheduleMode = detectScheduleMode(event.date, event.endDate, event.tags);
+        if (detectedMode === 'holiday' || detectedMode === 'observance') {
+            setTime('15:00');
+        } else if (detectedMode === 'allDay') {
+            setTime('08:00');
         } else {
-            detectedMode = 'timed';
             setTime(`${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`);
         }
         setScheduleMode(detectedMode);
@@ -384,6 +468,7 @@ export const AdminDashboard = () => {
         setEditingClub(club);
         setClubName(club.name);
         setClubCategory(club.category);
+        setCustomCategory('');
         setClubDesc(club.description || '');
         setClubInsta(club.instagram || '');
         setClubDiscord(club.discord || '');
@@ -400,6 +485,10 @@ export const AdminDashboard = () => {
     };
 
     const handleFileSelect = (file: File) => {
+        if (!file.type.startsWith('image/')) {
+            toast('Please select a valid image file (PNG, JPG, or WEBP)', 'error');
+            return;
+        }
         if (cropFileUrl) URL.revokeObjectURL(cropFileUrl);
         setCropFile(file);
         setCropFileUrl(URL.createObjectURL(file));
@@ -461,7 +550,11 @@ export const AdminDashboard = () => {
     };
 
     const handleLogout = async () => {
-        await fetch(`${import.meta.env.VITE_API_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+        try {
+            await fetch(`${import.meta.env.VITE_API_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+        } catch {
+            // Still redirect to login screen even if network call fails
+        }
         navigate('/admin');
     };
 
@@ -606,7 +699,7 @@ export const AdminDashboard = () => {
                                                         <button
                                                             key={opt.label}
                                                             type="button"
-                                                            onClick={() => setEndTime(target)}
+                                                            onClick={() => { setEndTime(target); setEndTimeRevision(r => r + 1); }}
                                                             style={{
                                                                 background: active ? 'var(--bcss-red-soft)' : 'var(--bg-secondary)',
                                                                 border: active ? '1px solid var(--bcss-red)' : '1px solid var(--border)',
@@ -626,10 +719,10 @@ export const AdminDashboard = () => {
                                         )}
                                     </div>
                                     <TimeInput
-                                        key={`end-${formSessionKey}`}
+                                        key={`end-${formSessionKey}-${endTimeRevision}`}
                                         value={endTime}
                                         onChange={setEndTime}
-                                        referenceStartTime={time}
+                                        referenceStartTime={hasEndDate ? undefined : time}
                                         allowClear
                                         placeholder="Optional (e.g. 4:30)"
                                         ariaLabel="End Time"
@@ -684,7 +777,7 @@ export const AdminDashboard = () => {
                             <label className="label">Event Categories / Tags</label>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '12px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
                                 {categories.length === 0 && <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>No categories available yet. Add some in the Clubs tab.</span>}
-                                {categories.map(cat => (
+                                {categories.filter(cat => !MARKER_TAGS.some(m => m.toLowerCase() === cat.name.trim().toLowerCase())).map(cat => (
                                     <button
                                         key={cat.name} type="button"
                                         onClick={() => toggleEventTag(cat.name)}
@@ -804,12 +897,17 @@ export const AdminDashboard = () => {
                                         <h2 style={{ fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
                                             {listHeading} ({filteredEvents.length})
                                         </h2>
+                                        {loadingArchived && (
+                                            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                                Loading archived events...
+                                            </span>
+                                        )}
                                     </div>
                                     <div style={{ display: 'flex', gap: '4px', background: 'var(--bg-secondary)', padding: '4px', borderRadius: 'var(--radius-pill)', border: '1px solid var(--border)' }}>
                                         {([
                                             { id: 'upcoming', label: `Upcoming (${upcomingCount})` },
-                                            { id: 'past', label: `Past (${pastCount})` },
-                                            { id: 'all', label: `All (${baseEvents.length})` },
+                                            { id: 'past', label: `Past (${pastCount + (!archivedLoaded ? archivedEventCount : 0)})` },
+                                            { id: 'all', label: `All (${baseEvents.length + (!archivedLoaded ? archivedEventCount : 0)})` },
                                         ] as const).map(opt => (
                                             <button
                                                 key={opt.id}
@@ -994,7 +1092,7 @@ export const AdminDashboard = () => {
                                 <label className="label">Category *</label>
                                 <select required className="input" value={clubCategory} onChange={e => setClubCategory(e.target.value)}>
                                     <option value="">Select category...</option>
-                                    {categories.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+                                    {categories.filter(c => !MARKER_TAGS.some(m => m.toLowerCase() === c.name.trim().toLowerCase())).map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                                     <option value="__custom__">+ Add New Category</option>
                                 </select>
                             </div>
@@ -1085,7 +1183,7 @@ export const AdminDashboard = () => {
                                                 <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '4px' }}>PNG, JPG or WEBP (21:9 ratio)</span>
                                             </>
                                         )}
-                                        <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); }} />
+                                        <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) handleFileSelect(f); }} />
                                     </label>
                                 )}
                             </div>
@@ -1185,7 +1283,7 @@ export const AdminDashboard = () => {
                                             onChange={e => setClubCategoryFilter(e.target.value)}
                                         >
                                             <option value="">All Categories</option>
-                                            {categories.map(c => (
+                                            {categories.filter(c => !MARKER_TAGS.some(m => m.toLowerCase() === c.name.trim().toLowerCase())).map(c => (
                                                 <option key={c.name} value={c.name}>{c.name}</option>
                                             ))}
                                         </select>
@@ -1282,10 +1380,27 @@ export const AdminDashboard = () => {
                                     <div key={cat.name} className="card" style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px', background: '#FFFFFF' }}>
                                         <div style={{ position: 'relative', width: '22px', height: '22px', borderRadius: '50%', overflow: 'hidden', border: '1px solid var(--border)' }}>
                                             <input
+                                                key={`${cat.name}-${cat.color}`}
                                                 type="color"
-                                                defaultValue={cat.color}
+                                                defaultValue={/^#[0-9a-f]{6}$/i.test(cat.color) ? cat.color : '#D90429'}
+                                                onChange={(e) => {
+                                                    const nextColor = e.target.value;
+                                                    if (colorTimersRef.current[cat.name]) {
+                                                        clearTimeout(colorTimersRef.current[cat.name]);
+                                                    }
+                                                    colorTimersRef.current[cat.name] = setTimeout(() => {
+                                                        delete colorTimersRef.current[cat.name];
+                                                        if (nextColor.toLowerCase() !== cat.color.trim().toLowerCase()) {
+                                                            void handleUpdateCategoryColor(cat.name, nextColor);
+                                                        }
+                                                    }, 450);
+                                                }}
                                                 onBlur={(e) => {
-                                                    if (e.target.value !== cat.color) {
+                                                    if (colorTimersRef.current[cat.name]) {
+                                                        clearTimeout(colorTimersRef.current[cat.name]);
+                                                        delete colorTimersRef.current[cat.name];
+                                                    }
+                                                    if (e.target.value.toLowerCase() !== cat.color.trim().toLowerCase()) {
                                                         handleUpdateCategoryColor(cat.name, e.target.value);
                                                     }
                                                 }}

@@ -56,11 +56,12 @@ The system is designed from the ground up to solve a real-world problem: replaci
 ### Progressive Web App (PWA) Integration
 * **Installed Application Experience:** Fully installable on iOS, Android, macOS, and Windows with a standalone display mode and custom branding icons (authentic 192×192 and 512×512 maskable). Installs to the home screen as **"Wildcat Clubs"**.
 * **Native Install Prompting & Floating Banner (`PwaInstallBanner.tsx`):** Listens to native browser `beforeinstallprompt` and `appinstalled` events. The floating banner is styled with safe mobile bottom-margin elevation to prevent occlusion of navigation gestures, and automatically suppresses itself when running in standalone mode or dismissed.
-* **Service Worker & Caching:** Utilizes `vite-plugin-pwa` with custom Workbox caching rules to store static assets and club images.
+* **Service Worker & Caching:** Utilizes `vite-plugin-pwa` with custom Workbox caching rules to store static assets and club images, plus `push-sw.js` for optional Web Push reminders.
+* **Optional PWA Push Reminders:** When `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are configured on the backend, students and parents can opt in from the Dashboard (`Get Reminders`) to receive alerts for **Followed Clubs** and **No School / Observed Day** announcements.
 * **Offline Fallback:** Features offline support with navigation fallbacks to `/index.html` to guarantee that students can access cached schedules inside school hallways where cellular reception is weak.
 
 ### Advanced Performance Optimization Suite
-* **Consolidated Batch Endpoints:** Replaced separate concurrent dashboard HTTP requests with a single `/api/dashboard` API call. The server queries all database fields concurrently in a single block using `Promise.all` to minimize roundtrips.
+* **Consolidated Batch Endpoints & Active-Window Archiving:** `/api/bootstrap` defaults to active school-year events (`>= archiveCutoff`) while reporting `archivedEventCount`, keeping payloads small as school years grow. `GET /api/events` also supports `range=active|archived|upcoming|all`, `search`, and server-side pagination (`?page=1&limit=50`). Older archived events load automatically on demand when browsing past months in the calendar or the Past/All tabs in the admin dashboard.
 * **In-Memory API Caching:** Features a fast TTL cache for public data, providing near-0ms response times for concurrent page hits that automatically invalidates on admin mutations.
 * **PWA Runtime Caching (Workbox):** Configured Workbox to dynamically cache dynamic images, API endpoints, and Google Web Fonts using a `StaleWhileRevalidate` strategy, enabling sub-100ms loads on repeat visits.
 * **Express Gzip Compression:** Compresses outgoing JSON payloads and static files on the server using `compression` middleware, shrinking packet sizes by up to 70%.
@@ -79,7 +80,7 @@ The system is designed from the ground up to solve a real-world problem: replaci
 ### Interactive Club Directory & Featured Showcase
 * **Featured Clubs on Dashboard:** Administrators can toggle featured clubs via a star icon in the admin dashboard to spotlight active organizations on the home page.
 * **Strict Alphabetical Directory:** The Clubs Directory renders clubs in strict alphabetical order (A–Z) with instant name-based search and circular single-select category filtering.
-* **Client-Side Persistence:** Students can "follow" clubs, saving preferences locally in the browser's `localStorage` to curate a personalized calendar feed.
+* **Client-Side Persistence & Shareable Sync Links:** Students can "follow" clubs, saving preferences locally in `localStorage` to curate a personalized calendar feed, and copy a one-click `/?follow=id1,id2` sync link from the Dashboard or Clubs Directory to transfer followed clubs across devices without creating accounts.
 * **Integrated Banner Cropper (`ImageCropModal.tsx`):** Admin panel includes an interactive 21:9 image cropper (`react-easy-crop`) for club banner uploads, featuring zoom controls, 90° rotation with proper rotated-canvas extraction (`cropImage.ts`), a live card-style preview, crop reset, and a "Use original" bypass that preserves PNG transparency.
 
 ---
@@ -89,7 +90,7 @@ The system is designed from the ground up to solve a real-world problem: replaci
 ### 1. Timing-Attack Proof Authentication
 To prevent attackers from using **response timing analyses** to determine which admin usernames exist, the login controller (`authController.ts`) implements a constant-time execution pathway. If a username is invalid, the system still runs `bcrypt.compare` against a precalculated dummy hash:
 ```typescript
-const dummyHash = '$2a$10$CwTycUXWue0Thq9StjUM0uJ8pP2K6VZqC.b1kPZ.b1kPZ.b1kPZ.';
+const dummyHash = '$2b$10$O/Dy1HBpcVjM/N6vpyXxbunkaVmVnKkC3UV6ek7ctwGg9xeRxPaKy';
 const isMatch = user
     ? await bcrypt.compare(password, user.password)
     : await bcrypt.compare(password, dummyHash);
@@ -169,6 +170,18 @@ model Metrics {
   portalSignups Int      @default(0)
   updatedAt     DateTime @updatedAt
 }
+
+model PushSubscription {
+  id             String   @id @default(uuid())
+  endpoint       String   @unique
+  p256dh         String
+  auth           String
+  followedClubs  String[] @default([])
+  notifyHolidays Boolean  @default(true)
+  notifyClubs    Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
 ```
 
 ---
@@ -221,8 +234,9 @@ BCSS-Calendar/
 │   ├── src/
 │   │   ├── controllers/
 │   │   │   ├── authController.ts     # Timing-attack proof admin authentication logic
-│   │   │   ├── contentController.ts  # CRUD handlers for clubs, categories, metrics
-│   │   │   └── eventsController.ts   # CRUD handlers and Recurrence Generation engine
+│   │   │   ├── contentController.ts  # CRUD handlers for clubs, categories, metrics, bootstrap
+│   │   │   ├── eventsController.ts   # CRUD handlers, pagination/archiving & Recurrence engine
+│   │   │   └── pushController.ts     # Optional Web Push VAPID subscription handlers
 │   │   ├── middleware/
 │   │   │   ├── authMiddleware.ts     # Protected routes cookie-JWT verification
 │   │   │   └── rateLimiter.ts        # Cookie-backed rate limit engine
@@ -231,14 +245,20 @@ BCSS-Calendar/
 │   │   ├── types/
 │   │   │   └── express.d.ts          # Express request TS interface extensions
 │   │   ├── utils/
+│   │   │   ├── archiveUtils.ts       # School-year archive cutoff & query helpers
 │   │   │   ├── cache.ts              # In-memory TTL cache for public API data
+│   │   │   ├── pushService.ts        # Web Push VAPID dispatch & stale endpoint pruning
 │   │   │   └── syncManager.ts        # Server-Sent Events (SSE) broadcast manager
+│   │   ├── app.ts                    # Express app factory (testable via Supertest)
 │   │   ├── config.ts                 # Port, JWT secret, environment configuration
-│   │   └── index.ts                  # Server entrypoint (Express + CORS setup)
+│   │   └── index.ts                  # Server entrypoint
+│   ├── tests/
+│   │   └── api.test.ts               # Vitest + Supertest API & ICS test suite
 │   ├── tsconfig.json
+│   ├── vitest.config.mts
 │   └── package.json
 └── frontend/
-    ├── public/                       # Favicons, assets, manifest files
+    ├── public/                       # Favicons, assets, manifest & push-sw.js
     ├── src/
     │   ├── components/
     │   │   ├── calendar/
@@ -252,6 +272,7 @@ BCSS-Calendar/
     │   │   ├── common/
     │   │   │   ├── DescriptionEditor.tsx # Rich description editor with link modal & live preview
     │   │   │   ├── ImageCropModal.tsx    # Reusable banner cropper (zoom, rotate, preview, skip)
+    │   │   │   ├── PushReminderButton.tsx# Optional Web Push reminder toggle & preferences
     │   │   │   ├── RichDescription.tsx   # Sanitized markdown & link renderer
     │   │   │   └── TimeInput.tsx         # Type-in time input with AM/PM dropdown matching .input style
     │   │   ├── MobileFilterDropdown.tsx  # Touch-friendly multi-select filter dropdown
@@ -261,7 +282,7 @@ BCSS-Calendar/
     │   │   ├── Skeleton.tsx              # CSS-pulsed skeleton loading screens
     │   │   └── Toast.tsx                 # Interactive alert messages provider
     │   ├── context/
-    │   │   ├── DataContext.tsx           # Real-time state provider & SSE listener
+    │   │   ├── DataContext.tsx           # Real-time state provider, SSE listener & archive loader
     │   │   ├── dataContextDef.ts         # Shared data context definition & types
     │   │   └── toastContextDef.ts        # Shared toast context definition & types
     │   ├── hooks/
@@ -280,7 +301,9 @@ BCSS-Calendar/
     │   ├── utils/
     │   │   ├── calendarExport.ts         # Google & Apple calendar app deep link helpers
     │   │   ├── cropImage.ts              # Easy-crop helper mapping
+    │   │   ├── followUtils.ts            # Followed clubs persistence & ?follow= sync link helpers
     │   │   ├── linkUtils.ts              # URL safety validation, link parsing & social normalization
+    │   │   ├── pushUtils.ts              # Browser PushManager & VAPID preference sync helpers
     │   │   ├── recurringUtils.ts         # Recurring series collapse for list views
     │   │   ├── searchUtils.ts            # Multi-token, typo-tolerant ranked search helper
     │   │   ├── timeInputUtils.ts         # Flexible time parsing, 12h formatting & duration helpers
@@ -364,14 +387,21 @@ cd BCSS-Calendar
 
 ---
 
-## Production Deployment & Scaling
+## Production Deployment, Supabase Schema & CI
 
-When deploying to production environments, configure these adjustments to ensure enterprise-grade scaling:
+When deploying to production environments, configure these adjustments:
 
-* **Database Connection:** Supply your production cloud PostgreSQL server URL in the `DATABASE_URL` environment variable with connection pooling parameters (`?connection_limit=10&pool_timeout=20`).
+* **Database Connection & Supabase Schema Updates:** Supply your production cloud PostgreSQL server URL in `DATABASE_URL` (`?connection_limit=10&pool_timeout=20`). Because the Supabase production database was initialized via `prisma db push` (without a `_prisma_migrations` table), apply future updates from `backend/prisma/schema.prisma` using:
+  ```bash
+  cd backend
+  npx prisma db push
+  ```
+  *(If you ever transition to `prisma migrate deploy`, first initialize `_prisma_migrations` by marking the existing baseline migration as applied on a direct non-pooled Postgres connection, or keep `prisma db push` as the standard workflow.)*
+* **Optional PWA Push Reminders (VAPID):** To enable Web Push reminders (`Get Reminders` on the Dashboard), generate VAPID keys with `npx web-push generate-vapid-keys`, set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` in backend environment variables, and run `npx prisma db push` so the `PushSubscription` table exists in Supabase.
 * **Security Configurations:** Ensure `NODE_ENV` is set to `"production"` in backend settings. This automatically triggers `secure: true` and `sameSite: "none"` cookie options, protecting sessions over HTTPS.
 * **CORS Configuration:** Restrict the backend CORS origin strictly to your public web app domain by updating `FRONTEND_URL` in the environment variables.
 * **Real-Time Stream:** Verify that your production hosting provider supports long-lived HTTP streaming connections for `/api/sync/stream`.
+* **Automated Testing & CI (`.github/workflows/ci.yml`):** Every push to `main` and pull request runs ESLint, Vitest unit/Supertest suites (`npm test` in both `frontend/` and `backend/`), Prisma schema validation, and production builds.
 
 ---
 

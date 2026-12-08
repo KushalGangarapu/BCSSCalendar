@@ -7,7 +7,7 @@
     ],
     "headers": [
         {
-            "source": "/(.*\\.html|sw\\.js|manifest\\.webmanifest)",
+            "source": "/(.*\\.html|sw\\.js|push-sw\\.js|manifest\\.webmanifest)",
             "headers": [
                 {
                     "key": "Cache-Control",
