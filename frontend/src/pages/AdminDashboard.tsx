@@ -23,6 +23,86 @@ type Club = ClubItem;
 type Tab = 'events' | 'clubs';
 type EventTimeFilter = 'upcoming' | 'past' | 'all';
 
+const toColorPickerHex = (rawColor: string): { storedHex: string | null; displayHex: string } => {
+    const trimmed = rawColor.trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(trimmed)) {
+        return { storedHex: trimmed, displayHex: trimmed };
+    }
+    if (/^#[0-9a-f]{3}$/.test(trimmed)) {
+        const expanded = `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
+        return { storedHex: trimmed, displayHex: expanded };
+    }
+    return { storedHex: null, displayHex: '#d90429' };
+};
+
+const CategoryColorInput = ({
+    name,
+    color,
+    onCommit,
+}: {
+    name: string;
+    color: string;
+    onCommit: (categoryName: string, nextColor: string) => void;
+}) => {
+    const { storedHex, displayHex } = toColorPickerHex(color);
+    const [localColor, setLocalColor] = useState(displayHex);
+    const [prevDisplayHex, setPrevDisplayHex] = useState(displayHex);
+    const [isFocused, setIsFocused] = useState(false);
+    const [isDirty, setIsDirty] = useState(false);
+    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    if (displayHex !== prevDisplayHex) {
+        setPrevDisplayHex(displayHex);
+        if (!isFocused) {
+            setLocalColor(displayHex);
+            setIsDirty(false);
+        }
+    }
+
+    useEffect(() => () => {
+        if (timerRef.current) clearTimeout(timerRef.current);
+    }, []);
+
+    const commitIfChanged = (val: string, dirtyOverride?: boolean) => {
+        const normalizedVal = val.toLowerCase();
+        const dirty = dirtyOverride ?? isDirty;
+        if (normalizedVal !== storedHex && (dirty || storedHex !== null)) {
+            setIsDirty(false);
+            onCommit(name, val);
+        }
+    };
+
+    return (
+        <input
+            type="color"
+            value={localColor}
+            onFocus={() => {
+                setIsFocused(true);
+            }}
+            onChange={(e) => {
+                const nextColor = e.target.value;
+                setIsDirty(true);
+                setLocalColor(nextColor);
+                if (timerRef.current) clearTimeout(timerRef.current);
+                timerRef.current = setTimeout(() => {
+                    timerRef.current = null;
+                    commitIfChanged(nextColor, true);
+                }, 600);
+            }}
+            onBlur={(e) => {
+                setIsFocused(false);
+                if (timerRef.current) {
+                    clearTimeout(timerRef.current);
+                    timerRef.current = null;
+                }
+                commitIfChanged(e.target.value);
+            }}
+            style={{ position: 'absolute', top: '-10px', left: '-10px', width: '44px', height: '44px', cursor: 'pointer', border: 'none', padding: 0 }}
+            title="Click to Change Tag Color"
+        />
+    );
+};
+
 export const AdminDashboard = () => {
     usePageTitle('Admin Dashboard');
     const isMobile = useIsMobile();
@@ -82,16 +162,8 @@ export const AdminDashboard = () => {
     const [cropFile, setCropFile] = useState<File | null>(null);
 
     const [submitting, setSubmitting] = useState(false);
-    const colorTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
     const navigate = useNavigate();
     const { toast } = useToast();
-
-    useEffect(() => {
-        const timers = colorTimersRef.current;
-        return () => {
-            Object.values(timers).forEach(clearTimeout);
-        };
-    }, []);
 
     useEffect(() => {
         fetch(`${import.meta.env.VITE_API_URL}/api/auth/verify`, { credentials: 'include' })
@@ -108,6 +180,14 @@ export const AdminDashboard = () => {
     const handleEventSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (submitting) return;
+        if (!title.trim()) {
+            toast('Please provide an event title', 'error');
+            return;
+        }
+        if (!date) {
+            toast('Please select a start date', 'error');
+            return;
+        }
         setSubmitting(true);
         try {
             let dt: Date;
@@ -169,11 +249,11 @@ export const AdminDashboard = () => {
             const r = await fetch(url, {
                 method, headers: { 'Content-Type': 'application/json' }, credentials: 'include',
                 body: JSON.stringify({
-                    title,
+                    title: title.trim(),
                     date: dt.toISOString(),
                     endDate: endDt?.toISOString() || null,
                     recurrenceEndDate: recurring && recurrenceEndDate ? fromSchoolTime(`${recurrenceEndDate}T23:59:59`).toISOString() : null,
-                    description: description || null,
+                    description: description.trim() ? description : null,
                     clubId: clubId || null,
                     recurring: recurring || null,
                     tags: finalTags,
@@ -184,7 +264,7 @@ export const AdminDashboard = () => {
                 resetEventForm();
                 refreshData('all').catch(() => {});
             } else {
-                const d = await r.json();
+                const d = await r.json().catch(() => ({}));
                 toast(d.error || 'Failed', 'error');
             }
         } catch { toast('Submission error', 'error'); }
@@ -220,6 +300,14 @@ export const AdminDashboard = () => {
     const handleClubSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (submitting) return;
+        if (!clubName.trim()) {
+            toast('Please provide a club name', 'error');
+            return;
+        }
+        if (!clubDesc.trim()) {
+            toast('Please provide a club description', 'error');
+            return;
+        }
         const normalizedInsta = clubInsta.trim() ? normalizeSocialUrl(clubInsta, 'instagram') : null;
         if (clubInsta.trim() && !normalizedInsta) {
             toast('Invalid Instagram URL or handle (e.g. @handle or https://instagram.com/...)', 'error');
@@ -265,7 +353,7 @@ export const AdminDashboard = () => {
                 resetClubForm();
                 refreshData('all').catch(() => {});
             } else {
-                const d = await r.json();
+                const d = await r.json().catch(() => ({}));
                 toast(d.error || 'Failed', 'error');
             }
         } catch { toast('Submission error', 'error'); }
@@ -493,6 +581,13 @@ export const AdminDashboard = () => {
         setCropFile(file);
         setCropFileUrl(URL.createObjectURL(file));
     };
+
+    const cropFileUrlRef = useRef<string | null>(null);
+    cropFileUrlRef.current = cropFileUrl;
+
+    useEffect(() => () => {
+        if (cropFileUrlRef.current) URL.revokeObjectURL(cropFileUrlRef.current);
+    }, []);
 
     const closeCropModal = () => {
         if (cropFileUrl) URL.revokeObjectURL(cropFileUrl);
@@ -816,11 +911,11 @@ export const AdminDashboard = () => {
                         const isUpcomingEvent = (e: EventItem): boolean => {
                             const start = new Date(e.date);
                             const end = e.endDate ? new Date(e.endDate) : null;
+                            if (isAllDayEvent(start, end)) {
+                                return endOfSchoolDay(end ?? start) >= now;
+                            }
                             if (end) {
                                 return end >= now;
-                            }
-                            if (isAllDayEvent(start, null)) {
-                                return endOfSchoolDay(start) >= now;
                             }
                             const oneHourLater = new Date(start.getTime() + 60 * 60 * 1000);
                             return oneHourLater >= now;
@@ -837,7 +932,10 @@ export const AdminDashboard = () => {
                                 if (eventCategoryFilter) {
                                     const catLower = eventCategoryFilter.toLowerCase();
                                     const clubCatMatch = e.club?.category?.toLowerCase().trim() === catLower;
-                                    const tagMatch = e.tags?.some(t => t.toLowerCase().trim() === catLower);
+                                    const tagMatch = e.tags?.some(t => {
+                                        const normalizedTag = t.trim().toLowerCase() === 'holiday' ? OBSERVANCE_TAG.toLowerCase() : t.trim().toLowerCase();
+                                        return normalizedTag === catLower;
+                                    });
                                     if (!clubCatMatch && !tagMatch) return false;
                                 }
                                 return true;
@@ -867,18 +965,18 @@ export const AdminDashboard = () => {
                         });
 
                         const getEventCategoryColor = (event: EventItem) => {
-                            const clubCat = event.club?.category;
-                            const matched = categories.find(c => c.name === clubCat);
-                            if (matched) return matched.color;
-
                             if (event.tags && event.tags.length > 0) {
                                 for (const tag of event.tags) {
-                                    if (tag.toLowerCase().trim() === 'school event') continue;
-                                    const tagMatched = categories.find(c => c.name === tag);
-                                    if (tagMatched) return tagMatched.color;
-                                    const markerColor = getTagPillColor(tag, categories, '');
-                                    if (markerColor) return markerColor;
+                                    const lower = tag.trim().toLowerCase();
+                                    if (lower === 'school event') continue;
+                                    const markerOrCatColor = getTagPillColor(tag, categories, '');
+                                    if (markerOrCatColor) return markerOrCatColor;
                                 }
+                            }
+                            const clubCat = event.club?.category?.trim().toLowerCase();
+                            if (clubCat) {
+                                const matched = categories.find(c => c.name.trim().toLowerCase() === clubCat);
+                                if (matched) return matched.color;
                             }
                             return '#0F172A';
                         };
@@ -961,9 +1059,11 @@ export const AdminDashboard = () => {
                                         onChange={e => setEventCategoryFilter(e.target.value)}
                                     >
                                         <option value="">All Categories</option>
-                                        {categories.map(c => (
+                                        {categories.filter(c => !MARKER_TAGS.some(m => m.toLowerCase() === c.name.trim().toLowerCase())).map(c => (
                                             <option key={c.name} value={c.name}>{c.name}</option>
                                         ))}
+                                        <option value={NO_SCHOOL_TAG}>{NO_SCHOOL_TAG}</option>
+                                        <option value={OBSERVANCE_TAG}>{OBSERVANCE_TAG}</option>
                                     </select>
                                 </div>
 
@@ -1379,33 +1479,10 @@ export const AdminDashboard = () => {
                                 {categories.map(cat => (
                                     <div key={cat.name} className="card" style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px', background: '#FFFFFF' }}>
                                         <div style={{ position: 'relative', width: '22px', height: '22px', borderRadius: '50%', overflow: 'hidden', border: '1px solid var(--border)' }}>
-                                            <input
-                                                key={`${cat.name}-${cat.color}`}
-                                                type="color"
-                                                defaultValue={/^#[0-9a-f]{6}$/i.test(cat.color) ? cat.color : '#D90429'}
-                                                onChange={(e) => {
-                                                    const nextColor = e.target.value;
-                                                    if (colorTimersRef.current[cat.name]) {
-                                                        clearTimeout(colorTimersRef.current[cat.name]);
-                                                    }
-                                                    colorTimersRef.current[cat.name] = setTimeout(() => {
-                                                        delete colorTimersRef.current[cat.name];
-                                                        if (nextColor.toLowerCase() !== cat.color.trim().toLowerCase()) {
-                                                            void handleUpdateCategoryColor(cat.name, nextColor);
-                                                        }
-                                                    }, 450);
-                                                }}
-                                                onBlur={(e) => {
-                                                    if (colorTimersRef.current[cat.name]) {
-                                                        clearTimeout(colorTimersRef.current[cat.name]);
-                                                        delete colorTimersRef.current[cat.name];
-                                                    }
-                                                    if (e.target.value.toLowerCase() !== cat.color.trim().toLowerCase()) {
-                                                        handleUpdateCategoryColor(cat.name, e.target.value);
-                                                    }
-                                                }}
-                                                style={{ position: 'absolute', top: '-10px', left: '-10px', width: '44px', height: '44px', cursor: 'pointer', border: 'none', padding: 0 }}
-                                                title="Click to Change Tag Color"
+                                            <CategoryColorInput
+                                                name={cat.name}
+                                                color={cat.color}
+                                                onCommit={handleUpdateCategoryColor}
                                             />
                                         </div>
                                         <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-main)' }}>{cat.name}</span>

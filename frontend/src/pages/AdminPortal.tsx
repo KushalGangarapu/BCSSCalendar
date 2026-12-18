@@ -29,7 +29,10 @@ export const AdminPortal = () => {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 credentials: 'include', body: JSON.stringify({ username, password }),
             });
-            if (!res.ok) throw new Error('Invalid credentials');
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || 'Invalid credentials');
+            }
             navigate('/admin/dashboard');
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : 'Login failed');

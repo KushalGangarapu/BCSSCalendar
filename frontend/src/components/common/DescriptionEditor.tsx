@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useId } from 'react';
 import { Link2, Eye, Edit3, X, Check } from 'lucide-react';
 import { RichDescription } from './RichDescription';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -19,6 +19,7 @@ export const DescriptionEditor: React.FC<DescriptionEditorProps> = ({
     label = 'Event Details / Description',
 }) => {
     const isMobile = useIsMobile();
+    const textareaId = useId();
     const [mode, setMode] = useState<'write' | 'preview'>('write');
     const [isLinkDialogOpen, setIsLinkDialogOpen] = useState(false);
     const [linkText, setLinkText] = useState('');
@@ -36,6 +37,7 @@ export const DescriptionEditor: React.FC<DescriptionEditorProps> = ({
             const selected = textarea.value.substring(start, end);
             setLinkText(selected);
         } else {
+            setSelectionRange({ start: value.length, end: value.length });
             setLinkText('');
         }
         setLinkUrl('');
@@ -54,12 +56,15 @@ export const DescriptionEditor: React.FC<DescriptionEditorProps> = ({
         if (!/^https?:\/\//i.test(trimmedUrl) && !/^mailto:/i.test(trimmedUrl)) {
             trimmedUrl = `https://${trimmedUrl}`;
         }
+        trimmedUrl = trimmedUrl.replace(/\s+/g, '%20');
 
-        const trimmedText = linkText.trim();
+        const trimmedText = linkText.trim().replace(/([[\]\\])/g, '\\$1');
         const markdownLink = trimmedText ? `[${trimmedText}](${trimmedUrl})` : trimmedUrl;
 
-        const before = value.substring(0, selectionRange.start);
-        const after = value.substring(selectionRange.end);
+        const start = Math.min(selectionRange.start, value.length);
+        const end = Math.min(selectionRange.end, value.length);
+        const before = value.substring(0, start);
+        const after = value.substring(end);
         const newValue = `${before}${markdownLink}${after}`;
 
         onChange(newValue);
@@ -101,7 +106,7 @@ export const DescriptionEditor: React.FC<DescriptionEditorProps> = ({
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
             {/* Header & Mode Switcher */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                {label && <label className="label" style={{ marginBottom: 0 }}>{label}</label>}
+                {label && <label htmlFor={textareaId} className="label" style={{ marginBottom: 0 }}>{label}</label>}
 
                 <div style={{ display: 'inline-flex', background: 'var(--bg-secondary)', padding: '2px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
                     <button
@@ -265,6 +270,7 @@ export const DescriptionEditor: React.FC<DescriptionEditorProps> = ({
                         </span>
                         <button
                             type="button"
+                            aria-label="Close link dialog"
                             onClick={() => setIsLinkDialogOpen(false)}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: '2px' }}
                         >
@@ -350,17 +356,24 @@ export const DescriptionEditor: React.FC<DescriptionEditorProps> = ({
             {/* Input / Preview Area */}
             {mode === 'write' ? (
                 <textarea
+                    id={textareaId}
                     ref={textareaRef}
                     className="input"
                     rows={rows}
                     style={{
                         resize: 'vertical',
-                        borderRadius: mode === 'write' ? '0 0 var(--radius-md) var(--radius-md)' : 'var(--radius-md)',
+                        borderRadius: '0 0 var(--radius-md) var(--radius-md)',
                         fontFamily: 'inherit',
                         lineHeight: 1.6,
                     }}
                     placeholder={placeholder}
                     value={value}
+                    onSelect={(e) => {
+                        if (isLinkDialogOpen) {
+                            const target = e.currentTarget;
+                            setSelectionRange({ start: target.selectionStart, end: target.selectionEnd });
+                        }
+                    }}
                     onChange={(e) => onChange(e.target.value)}
                 />
             ) : (

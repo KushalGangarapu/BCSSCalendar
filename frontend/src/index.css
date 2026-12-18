@@ -56,9 +56,11 @@
   --radius-xl: 24px;
   --radius-pill: 999px;
 
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.06);
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 10px 25px rgba(15, 23, 42, 0.1);
+  --shadow-xl: 0 24px 60px rgba(15, 23, 42, 0.22);
 }
 
 *, *::before, *::after {
@@ -73,7 +75,7 @@ html, body {
   background-color: var(--bg);
   color: var(--text-main);
   font-family: var(--font);
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
@@ -171,6 +173,14 @@ a:hover {
   transition: all 0.2s ease;
   outline: none;
   user-select: none;
+}
+
+.btn:focus-visible,
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--bcss-red);
+  outline-offset: 2px;
 }
 
 .btn-red, .btn-primary {
@@ -351,7 +361,7 @@ a:hover {
   position: fixed;
   bottom: 28px;
   right: 28px;
-  z-index: 9999;
+  z-index: 10001;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -361,7 +371,7 @@ a:hover {
 
 @media (max-width: 768px) {
   .toast-container {
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
     right: 16px;
     left: 16px;
     align-items: center;
@@ -690,12 +700,12 @@ a:hover {
   color: var(--text-secondary);
   line-height: 1.65;
   word-break: break-word;
-  white-space: pre-line;
 }
 
 .rich-description p {
   margin-top: 0;
   margin-bottom: 0.6em;
+  white-space: pre-line;
 }
 
 .rich-description p:last-child {
@@ -765,10 +775,7 @@ a:hover {
 
 @media print {
   @page {
-    margin-top: 0;
-    margin-bottom: 14mm;
-    margin-left: 12mm;
-    margin-right: 12mm;
+    margin: 14mm 12mm;
     size: auto;
   }
   body, html {
@@ -786,10 +793,7 @@ a:hover {
     width: 100% !important;
     background: #FFFFFF !important;
     color: #000000 !important;
-    padding-top: 14mm !important;
-    padding-bottom: 0 !important;
-    padding-left: 0 !important;
-    padding-right: 0 !important;
+    padding: 0 !important;
     box-sizing: border-box !important;
   }
   #print-schedule-section > table {
@@ -801,11 +805,15 @@ a:hover {
        intrinsic column widths overflow the page and get clipped. */
     table-layout: fixed !important;
   }
+  #print-schedule-section > table > thead > tr > th,
+  #print-schedule-section > table > tbody > tr > td {
+    padding: 10px 8px !important;
+  }
   #print-schedule-section > table > thead > tr > th:nth-child(1) { width: 14% !important; }
-  #print-schedule-section > table > thead > tr > th:nth-child(2) { width: 19% !important; }
-  #print-schedule-section > table > thead > tr > th:nth-child(3) { width: 12% !important; }
+  #print-schedule-section > table > thead > tr > th:nth-child(2) { width: 16% !important; }
+  #print-schedule-section > table > thead > tr > th:nth-child(3) { width: 17% !important; }
   #print-schedule-section > table > thead > tr > th:nth-child(4) { width: 24% !important; }
-  #print-schedule-section > table > thead > tr > th:nth-child(5) { width: 31% !important; }
+  #print-schedule-section > table > thead > tr > th:nth-child(5) { width: 29% !important; }
   #print-schedule-section > table > tbody > tr > td {
     white-space: normal !important;
     overflow-wrap: break-word !important;
@@ -817,8 +825,8 @@ a:hover {
   }
   /* Category pills: slightly smaller so the widest pill fits the column on one line */
   #print-schedule-section > table > tbody > tr > td > div > span {
-    font-size: 0.66rem !important;
-    padding: 3px 8px !important;
+    font-size: 0.64rem !important;
+    padding: 3px 6px !important;
   }
   #print-schedule-section .rich-description img,
   #print-schedule-section .rich-description pre,

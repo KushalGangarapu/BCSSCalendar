@@ -102,22 +102,27 @@ export const PwaInstallBanner = () => {
         };
     }, []);
 
+    const [installing, setInstalling] = useState(false);
+
     const handleInstallClick = async () => {
-        if (!deferredPrompt) {
-            setIsVisible(false);
+        if (!deferredPrompt || installing) {
+            if (!deferredPrompt) setIsVisible(false);
             return;
         }
-        
-        deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        console.log(`PWA install outcome: ${outcome}`);
-        
-        if (outcome === 'accepted') {
-            setStoredFlag('bcss_pwa_installed', 'true');
+        setInstalling(true);
+        try {
+            await deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            if (outcome === 'accepted') {
+                setStoredFlag('bcss_pwa_installed', 'true');
+            }
+        } catch {
+            // Prompt unavailable or already consumed
+        } finally {
+            setDeferredPrompt(null);
+            setIsVisible(false);
+            setInstalling(false);
         }
-        
-        setDeferredPrompt(null);
-        setIsVisible(false);
     };
 
     const handleDismiss = () => {

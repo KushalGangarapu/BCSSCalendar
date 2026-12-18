@@ -1,10 +1,9 @@
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { LayoutDashboard, Users, Calendar } from 'lucide-react';
 import { useIsMobile } from '../hooks/useIsMobile';
 
 export const Navbar = () => {
     const location = useLocation();
-    const navigate = useNavigate();
     const isMobile = useIsMobile();
 
     const navItems = [
@@ -42,8 +41,8 @@ export const Navbar = () => {
                 overflow: 'hidden'
             }}>
                 {/* Brand Logo & Mascot Badge (Left) */}
-                <div 
-                    onClick={() => navigate('/')}
+                <Link
+                    to="/"
                     style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -51,6 +50,7 @@ export const Navbar = () => {
                         cursor: 'pointer',
                         userSelect: 'none',
                         flexShrink: 0,
+                        textDecoration: 'none',
                     }}
                 >
                     <div style={{
@@ -100,7 +100,7 @@ export const Navbar = () => {
                             </div>
                         )}
                     </div>
-                </div>
+                </Link>
 
                 {/* Integrated Single-Row Navigation Pill Track (Right) — scrolls instead of clipping on narrow screens */}
                 <nav className="swipe-pill-track" style={{
@@ -123,6 +123,7 @@ export const Navbar = () => {
                             <NavLink 
                                 key={to} 
                                 to={to} 
+                                end={Boolean(end)}
                                 className={`nav-pill-link ${isActive ? 'active' : ''}`}
                                 style={{
                                     display: 'inline-flex', 

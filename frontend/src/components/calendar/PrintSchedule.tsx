@@ -1,7 +1,7 @@
 import { format, parseISO, isSameDay } from 'date-fns';
 import type { EventItem } from '../../context/DataContext';
 import { getRecurringSeriesKey } from '../../utils/recurringUtils';
-import { formatEventTime, getTagPillColor, toSchoolTime } from '../../utils/timeUtils';
+import { formatEventTime, getTagPillColor, isAllDayEvent, isNoSchoolEvent, toSchoolTime } from '../../utils/timeUtils';
 import { RichDescription } from '../common/RichDescription';
 
 interface PrintScheduleProps {
@@ -67,7 +67,7 @@ export const PrintSchedule = ({ events, title, categories = [] }: PrintScheduleP
 
             {/* Event Count / Meta Info */}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', color: '#555', marginBottom: '16px', fontWeight: 500, pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                <span>Report Generated: {new Date().toLocaleDateString(undefined, { dateStyle: 'full' })}</span>
+                <span>Report Generated: {format(toSchoolTime(new Date()), 'EEEE, MMMM d, yyyy')}</span>
                 <span>Total Scheduled Events: {sortedEvents.length}</span>
             </div>
 
@@ -80,11 +80,11 @@ export const PrintSchedule = ({ events, title, categories = [] }: PrintScheduleP
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
                     <thead>
                         <tr style={{ background: '#f8fafc', borderBottom: '2px solid #cbd5e1', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444' }}>Date & Time</th>
-                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444', width: '22%' }}>Event Title</th>
-                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444' }}>Club / Host</th>
-                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444' }}>Category / Tags</th>
-                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444', width: '35%' }}>Description</th>
+                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444', width: '14%' }}>Date & Time</th>
+                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444', width: '16%' }}>Event Title</th>
+                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444', width: '17%' }}>Club / Host</th>
+                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444', width: '24%' }}>Category / Tags</th>
+                            <th style={{ textAlign: 'left', padding: '12px 10px', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.72rem', letterSpacing: '0.05em', color: '#444', width: '29%' }}>Description</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -101,7 +101,14 @@ export const PrintSchedule = ({ events, title, categories = [] }: PrintScheduleP
                                 dateDisplay = sameMonth
                                     ? `${format(uniqueDays[0], 'MMM')} ${uniqueDays.map(d => format(d, 'd')).join(', ')}`
                                     : uniqueDays.map(d => format(d, 'MMM d')).join(', ');
-                                timeDisplay = formatEventTime(event.date, event.endDate, event.tags);
+                                const isMultiDayRecurring = Boolean(endDate && !isSameDay(startDate, endDate));
+                                if (isMultiDayRecurring && endDate) {
+                                    timeDisplay = isAllDayEvent(event.date, event.endDate)
+                                        ? (isNoSchoolEvent(event.tags) ? 'No School' : 'All Day')
+                                        : `${format(startDate, 'h:mm a')} – ${format(endDate, 'h:mm a')}`;
+                                } else {
+                                    timeDisplay = formatEventTime(event.date, event.endDate, event.tags);
+                                }
                             } else if (endDate && !isSameDay(startDate, endDate)) {
                                 dateDisplay = `${format(startDate, 'EEE, MMM d')} – ${format(endDate, 'EEE, MMM d')}`;
                                 timeDisplay = formatEventTime(event.date, event.endDate, event.tags);

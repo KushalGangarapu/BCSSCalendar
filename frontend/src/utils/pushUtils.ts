@@ -56,6 +56,7 @@ export const urlBase64ToUint8Array = (base64String: string): Uint8Array => {
 };
 
 export const fetchPushConfig = async (apiUrl: string): Promise<PushConfigResponse> => {
+    if (!apiUrl) return { enabled: false, publicKey: null };
     try {
         const res = await fetch(`${apiUrl}/api/push/vapid-public-key`);
         if (!res.ok) return { enabled: false, publicKey: null };
@@ -177,11 +178,13 @@ export const unsubscribeBrowserPush = async (apiUrl: string): Promise<void> => {
     const existing = await getExistingPushSubscription();
     if (!existing) return;
 
-    await fetch(`${apiUrl}/api/push/unsubscribe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endpoint: existing.endpoint }),
-    }).catch(() => {});
+    if (apiUrl) {
+        await fetch(`${apiUrl}/api/push/unsubscribe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint: existing.endpoint }),
+        }).catch(() => {});
+    }
 
     await existing.unsubscribe().catch(() => {});
 };

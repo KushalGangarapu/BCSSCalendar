@@ -32,7 +32,7 @@ export const WeekView = ({
     return (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#FFFFFF', border: '1px solid var(--border)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-sm)', animation: 'fadeUp 0.4s ease 0.1s both' }}>
             <div className="calendar-table-wrapper" style={{ overflowX: 'auto' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', borderBottom: '1px solid var(--border)', background: '#F8FAFC', width: '100%' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', borderBottom: '1px solid var(--border)', background: '#F8FAFC', width: '100%', minWidth: isMobile ? '640px' : undefined }}>
                     {days.map((day, i) => {
                         const isToday = format(day, 'yyyy-MM-dd') === schoolDayKey(new Date());
                         return (
@@ -54,7 +54,7 @@ export const WeekView = ({
                     })}
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', minHeight: isMobile ? '320px' : '420px', width: '100%' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', minHeight: isMobile ? '320px' : '420px', width: '100%', minWidth: isMobile ? '640px' : undefined }}>
                     {days.map((day, i) => {
                         const isToday = format(day, 'yyyy-MM-dd') === schoolDayKey(new Date());
                         const dateMatch = events.filter((ev: EventItem) => isEventOnDay(ev, day));
@@ -78,7 +78,18 @@ export const WeekView = ({
                                         : formatEventTime(ev.date, ev.endDate, ev.tags);
 
                                     return (
-                                        <div key={ev.id} onClick={() => onEventClick(ev)} style={{
+                                        <div
+                                            key={ev.id}
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => onEventClick(ev)}
+                                            onKeyDown={(e) => {
+                                                if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                    e.preventDefault();
+                                                    onEventClick(ev);
+                                                }
+                                            }}
+                                            style={{
                                             position: 'relative', borderRadius: 'var(--radius-md)',
                                             padding: isMobile ? '6px 6px' : '10px 12px', fontSize: isMobile ? '0.68rem' : '0.82rem', fontWeight: 700,
                                             cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: isMobile ? '2px' : '4px',

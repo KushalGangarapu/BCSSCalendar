@@ -9,6 +9,27 @@ export const getTodaySchoolMidnight = (now: Date = new Date()): Date => {
     return fromZonedTime(`${dayKey}T00:00:00.000`, SCHOOL_TZ);
 };
 
+export const isUpcomingEventAt = (e: { date: Date | string; endDate?: Date | string | null }, now: Date): boolean => {
+    const start = e.date instanceof Date ? e.date : new Date(e.date);
+    const end = e.endDate ? (e.endDate instanceof Date ? e.endDate : new Date(e.endDate)) : null;
+    const zonedStart = toZonedTime(start, SCHOOL_TZ);
+    const isStartMidnight = zonedStart.getHours() === 0 && zonedStart.getMinutes() === 0;
+    if (end) {
+        const zonedEnd = toZonedTime(end, SCHOOL_TZ);
+        const isEndMidnight = zonedEnd.getHours() === 0 && zonedEnd.getMinutes() === 0;
+        if (isStartMidnight && isEndMidnight) {
+            const endDayKey = format(zonedEnd, 'yyyy-MM-dd');
+            return fromZonedTime(`${endDayKey}T23:59:59.999`, SCHOOL_TZ) >= now;
+        }
+        return end >= now;
+    }
+    if (isStartMidnight) {
+        const dayKey = format(zonedStart, 'yyyy-MM-dd');
+        return fromZonedTime(`${dayKey}T23:59:59.999`, SCHOOL_TZ) >= now;
+    }
+    return start.getTime() + 60 * 60 * 1000 >= now.getTime();
+};
+
 export const buildUpcomingEventsWhere = (now: Date = new Date()): Prisma.EventWhereInput => {
     const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
     const todaySchoolMidnight = getTodaySchoolMidnight(now);
@@ -17,6 +38,7 @@ export const buildUpcomingEventsWhere = (now: Date = new Date()): Prisma.EventWh
             { date: { gte: oneHourAgo }, endDate: null },
             { endDate: { gte: now } },
             { date: todaySchoolMidnight, endDate: null },
+            { endDate: todaySchoolMidnight },
         ],
     };
 };

@@ -1,6 +1,6 @@
 import { Response } from 'express';
 
-const clients = new Set<Response>();
+const clients = new Map<Response, ReturnType<typeof setInterval>>();
 
 export const handleSyncStream = (res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream');
@@ -8,11 +8,6 @@ export const handleSyncStream = (res: Response) => {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
-
-    clients.add(res);
-
-    // Initial connection handshake
-    res.write(`data: ${JSON.stringify({ type: 'CONNECTED', timestamp: Date.now() })}\n\n`);
 
     // Keep-alive heartbeat every 20 seconds
     const intervalId = setInterval(() => {
@@ -24,6 +19,11 @@ export const handleSyncStream = (res: Response) => {
         }
     }, 20000);
 
+    clients.set(res, intervalId);
+
+    // Initial connection handshake
+    res.write(`data: ${JSON.stringify({ type: 'CONNECTED', timestamp: Date.now() })}\n\n`);
+
     res.on('close', () => {
         clearInterval(intervalId);
         clients.delete(res);
@@ -32,10 +32,11 @@ export const handleSyncStream = (res: Response) => {
 
 export const broadcastChange = (resource: string = 'all', data?: any) => {
     const payload = JSON.stringify({ type: 'MUTATION', resource, data, timestamp: Date.now() });
-    for (const client of clients) {
+    for (const [client, intervalId] of clients.entries()) {
         try {
             client.write(`data: ${payload}\n\n`);
         } catch {
+            clearInterval(intervalId);
             clients.delete(client);
         }
     }

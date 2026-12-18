@@ -29,14 +29,12 @@ export const trackDevice = (req: Request, res: Response, next: NextFunction) => 
 
 export const loginRateLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
-    max: 5, // Limit each device to 5 login requests per hour
+    max: 5, // Limit each IP to 5 failed login attempts per hour (cookies cannot be rotated to bypass)
+    skipSuccessfulRequests: true,
     message: { error: 'Too many login attempts from this device, please try again after an hour' },
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req) => {
-        // Use deviceId cookie as primary key; fall back to IP (via ipKeyGenerator for IPv6 safety)
-        return req.cookies?.deviceId || ipKeyGenerator(req.ip || 'unknown_ip');
-    }
+    keyGenerator: (req) => ipKeyGenerator(req.ip || 'unknown_ip'),
 });
 
 

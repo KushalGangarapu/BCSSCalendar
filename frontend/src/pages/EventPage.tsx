@@ -35,6 +35,11 @@ export const EventPage = () => {
         id: params.id,
         present: Boolean(contextEvent),
     });
+    const prevContextSigRef = useRef<string | null>(
+        contextEvent
+            ? `${contextEvent.id}|${contextEvent.recurring || ''}|${contextEvent.seriesId || ''}|${contextEvent.date}|${contextEvent.endDate || ''}`
+            : null
+    );
 
     if (params.id !== prevId) {
         setPrevId(params.id);
@@ -62,21 +67,64 @@ export const EventPage = () => {
         if (hadContextEventRef.current.id !== params.id) {
             hadContextEventRef.current = { id: params.id, present: Boolean(contextEvent) };
         }
+        let active = true;
         if (contextEvent) {
+            const nextSig = `${contextEvent.id}|${contextEvent.recurring || ''}|${contextEvent.seriesId || ''}|${contextEvent.date}|${contextEvent.endDate || ''}`;
+            const contextChanged = prevContextSigRef.current !== null
+                && prevContextSigRef.current.startsWith(`${contextEvent.id}|`)
+                && prevContextSigRef.current !== nextSig;
+            prevContextSigRef.current = nextSig;
             hadContextEventRef.current = { id: params.id, present: true };
             setEvent(prev => ({
                 ...contextEvent,
-                recurrenceEndDate: prev?.id === contextEvent.id
-                    ? (contextEvent.recurrenceEndDate ?? prev.recurrenceEndDate)
-                    : contextEvent.recurrenceEndDate,
+                recurrenceEndDate: contextEvent.recurring
+                    ? (prev?.id === contextEvent.id
+                        ? (contextEvent.recurrenceEndDate ?? prev.recurrenceEndDate)
+                        : contextEvent.recurrenceEndDate)
+                    : null,
             }));
             setLoading(false);
-        } else if (hasSynced && hadContextEventRef.current.present) {
-            setEvent(null);
+            // Bootstrap omits computed recurrenceEndDate; refresh it in background
+            // only when a recurring event's schedule fields actually changed.
+            const apiUrl = import.meta.env.VITE_API_URL;
+            if (contextChanged && contextEvent.recurring && !contextEvent.recurrenceEndDate && apiUrl && params.id) {
+                fetch(`${apiUrl}/api/events/${params.id}`)
+                    .then(async (res) => {
+                        if (!active || !res.ok) return;
+                        const data = await res.json();
+                        if (active && data && !data.error) {
+                            setEvent(data);
+                        }
+                    })
+                    .catch(() => {});
+            }
+        } else if (hasSynced && hadContextEventRef.current.present && params.id) {
+            // Re-verify against the server before clearing: archived events are omitted
+            // from /api/bootstrap on reload even if previously cached in localStorage,
+            // whereas genuinely deleted events return 404.
+            const apiUrl = import.meta.env.VITE_API_URL;
+            if (apiUrl) {
+                fetch(`${apiUrl}/api/events/${params.id}`)
+                    .then(async (res) => {
+                        if (!active) return;
+                        if (res.status === 404) {
+                            setEvent(null);
+                        } else if (res.ok) {
+                            const data = await res.json();
+                            if (active && data && !data.error) {
+                                setEvent(data);
+                            }
+                        }
+                    })
+                    .catch(() => {});
+            }
         }
         if (appCategories && appCategories.length > 0) {
             setCategories(appCategories);
         }
+        return () => {
+            active = false;
+        };
     }, [contextEvent, appCategories, hasSynced, params.id]);
 
     useEffect(() => {

@@ -23,7 +23,7 @@ export const ToastProvider = ({ children }: { children: React.ReactNode }) => {
     return (
         <ToastContext.Provider value={{ toast }}>
             {children}
-            <div className="toast-container">
+            <div className="toast-container" role="status" aria-live="polite" aria-atomic="true">
                 {toasts.map(t => (
                     <div key={t.id} className={`toast ${t.type === 'error' ? 'toast-error' : 'toast-success'}`}>
                         {t.type === 'success' ? <CheckCircle2 size={18} className="toast-icon" /> : <AlertCircle size={18} className="toast-icon" />}

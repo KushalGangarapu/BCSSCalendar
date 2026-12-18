@@ -6,20 +6,29 @@ interface CacheStore {
 
 const cache: CacheStore = {};
 const DEFAULT_TTL = 30000; // 30 seconds
+let cacheGeneration = 0;
+
+export const getCacheGeneration = () => cacheGeneration;
 
 export const getCache = (key: string, ttl = DEFAULT_TTL) => {
     const entry = cache[key];
-    if (entry && (Date.now() - entry.timestamp < ttl)) {
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp < ttl) {
         return entry.data;
     }
+    delete cache[key];
     return null;
 };
 
-export const setCache = (key: string, data: any) => {
+export const setCache = (key: string, data: any, expectedGeneration?: number) => {
+    if (expectedGeneration !== undefined && expectedGeneration !== cacheGeneration) {
+        return;
+    }
     cache[key] = { data, timestamp: Date.now() };
 };
 
 export const clearCache = (prefix?: string) => {
+    cacheGeneration += 1;
     if (!prefix) {
         Object.keys(cache).forEach(k => delete cache[k]);
     } else {

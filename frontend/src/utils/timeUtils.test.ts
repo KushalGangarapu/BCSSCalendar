@@ -84,4 +84,15 @@ describe('timeUtils', () => {
         // 8 AM - 5 PM -> allDay
         expect(detectScheduleMode('2026-12-10T15:00:00.000Z', '2026-12-11T00:00:00.000Z', [])).toBe('allDay');
     });
+
+    it('keeps midnight-bounded multi-day all-day events live through final school day end', () => {
+        const multiAllDayStart = '2026-12-08T07:00:00.000Z';
+        const multiAllDayEndMidnight = '2026-12-10T07:00:00.000Z';
+        // Dec 10 at 2:00 PM school time (21:00Z) should still be live
+        vi.setSystemTime(new Date('2026-12-10T21:00:00.000Z'));
+        expect(isEventLive(multiAllDayStart, multiAllDayEndMidnight)).toBe(true);
+        // Dec 11 at 00:00:00 school time (07:00Z) -> no longer live
+        vi.setSystemTime(new Date('2026-12-11T07:00:00.000Z'));
+        expect(isEventLive(multiAllDayStart, multiAllDayEndMidnight)).toBe(false);
+    });
 });

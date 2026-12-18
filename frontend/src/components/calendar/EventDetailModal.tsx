@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { format, isSameDay } from 'date-fns';
 import { X, Clock, ExternalLink, Calendar, ChevronDown } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -21,9 +21,10 @@ interface EventDetailModalProps {
     categoryColor?: string;
     isAdmin?: boolean;
     onEditEvent?: (event: ModalEvent) => void;
+    onDeleteEvent?: (event: ModalEvent) => void;
 }
 
-export const EventDetailModal = ({ event, onClose, categories = [], categoryColor, isAdmin, onEditEvent }: EventDetailModalProps) => {
+export const EventDetailModal = ({ event, onClose, categories = [], categoryColor, isAdmin, onEditEvent, onDeleteEvent }: EventDetailModalProps) => {
     const navigate = useNavigate();
     const { events: allEvents } = useAppData();
     const isMobile = useIsMobile();
@@ -34,6 +35,15 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
         setPrevEventId(event?.id);
         setShowExportDropdown(false);
     }
+
+    useEffect(() => {
+        if (!event) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [event, onClose]);
 
     if (!event) return null;
 
@@ -52,18 +62,29 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
 
     return (
         <div className="modal-overlay" onClick={onClose}>
-            <div className="modal" onClick={e => e.stopPropagation()} style={{
-                maxWidth: '480px',
-                padding: isMobile ? '24px 20px calc(env(safe-area-inset-bottom, 0px) + 24px)' : '36px',
-                position: 'relative',
-                background: '#FFFFFF',
-                borderRadius: 'var(--radius-xl)',
-                boxShadow: 'var(--shadow-xl)',
-                border: '1px solid var(--border-strong)',
-            }}>
-                <button onClick={onClose} className="btn btn-ghost" style={{
-                    position: 'absolute', top: '18px', right: '18px', padding: '8px', color: 'var(--text-muted)'
-                }}>
+            <div
+                className="modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label={event.title}
+                onClick={e => e.stopPropagation()}
+                style={{
+                    ...(isMobile ? {} : { maxWidth: '480px', borderRadius: 'var(--radius-xl)', padding: '36px' }),
+                    position: 'relative',
+                    background: '#FFFFFF',
+                    boxShadow: 'var(--shadow-xl)',
+                    border: '1px solid var(--border-strong)',
+                }}
+            >
+                <button
+                    type="button"
+                    aria-label="Close modal"
+                    onClick={onClose}
+                    className="btn btn-ghost"
+                    style={{
+                        position: 'absolute', top: '18px', right: '18px', padding: '8px', color: 'var(--text-muted)'
+                    }}
+                >
                     <X size={20} />
                 </button>
 
@@ -101,22 +122,40 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
                                 {event.club?.category || 'School Event'}
                             </span>
                         )}
-                        <span 
-                            className="pill" 
-                            onClick={event.clubId ? () => navigate(`/clubs/${event.clubId}`) : undefined}
-                            style={{
-                                background: 'var(--bg-secondary)',
-                                color: 'var(--text-main)',
-                                border: '1px solid var(--border-strong)',
-                                fontWeight: 800,
-                                fontSize: '0.72rem',
-                                padding: '4px 12px',
-                                textTransform: 'uppercase',
-                                cursor: event.clubId ? 'pointer' : 'default',
-                            }}
-                        >
-                            {event.club?.name || 'Burnaby Central'}
-                        </span>
+                        {event.clubId ? (
+                            <button
+                                type="button"
+                                className="pill"
+                                onClick={() => navigate(`/clubs/${event.clubId}`)}
+                                style={{
+                                    background: 'var(--bg-secondary)',
+                                    color: 'var(--text-main)',
+                                    border: '1px solid var(--border-strong)',
+                                    fontWeight: 800,
+                                    fontSize: '0.72rem',
+                                    padding: '4px 12px',
+                                    textTransform: 'uppercase',
+                                    cursor: 'pointer',
+                                }}
+                            >
+                                {event.club?.name || 'Burnaby Central'}
+                            </button>
+                        ) : (
+                            <span
+                                className="pill"
+                                style={{
+                                    background: 'var(--bg-secondary)',
+                                    color: 'var(--text-main)',
+                                    border: '1px solid var(--border-strong)',
+                                    fontWeight: 800,
+                                    fontSize: '0.72rem',
+                                    padding: '4px 12px',
+                                    textTransform: 'uppercase',
+                                }}
+                            >
+                                {event.club?.name || 'Burnaby Central'}
+                            </span>
+                        )}
                     </div>
 
                     <h2 style={{
@@ -177,24 +216,52 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
                     >
                         View Full Event <ExternalLink size={16} />
                     </button>
-                    {isAdmin && onEditEvent ? (
-                        <button 
-                            onClick={() => { onClose(); onEditEvent(event); }} 
-                            className="btn btn-outline" 
-                            style={{ 
-                                display: 'flex', 
-                                alignItems: 'center', 
-                                justifyContent: 'center', 
-                                gap: '6px', 
-                                fontWeight: 800,
-                                height: '46px',
-                                borderRadius: 'var(--radius-pill)',
-                                whiteSpace: 'nowrap',
-                                fontSize: '0.9rem'
-                            }}
-                        >
-                            Edit Event
-                        </button>
+                    {isAdmin && (onEditEvent || onDeleteEvent) ? (
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                            {onEditEvent && (
+                                <button 
+                                    onClick={() => { onClose(); onEditEvent(event); }} 
+                                    className="btn btn-outline" 
+                                    style={{ 
+                                        flex: 1,
+                                        display: 'flex', 
+                                        alignItems: 'center', 
+                                        justifyContent: 'center', 
+                                        gap: '6px', 
+                                        fontWeight: 800,
+                                        height: '46px',
+                                        borderRadius: 'var(--radius-pill)',
+                                        whiteSpace: 'nowrap',
+                                        fontSize: '0.9rem'
+                                    }}
+                                >
+                                    Edit Event
+                                </button>
+                            )}
+                            {onDeleteEvent && (
+                                <button
+                                    onClick={() => { onClose(); onDeleteEvent(event); }}
+                                    className="btn btn-outline"
+                                    style={{
+                                        flex: onEditEvent ? 0 : 1,
+                                        paddingInline: '16px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: '6px',
+                                        fontWeight: 800,
+                                        height: '46px',
+                                        borderRadius: 'var(--radius-pill)',
+                                        whiteSpace: 'nowrap',
+                                        fontSize: '0.9rem',
+                                        color: 'var(--bcss-red)',
+                                        borderColor: 'rgba(217, 4, 41, 0.35)',
+                                    }}
+                                >
+                                    Delete
+                                </button>
+                            )}
+                        </div>
                     ) : event.clubId ? (
                         <button 
                             onClick={() => navigate(`/clubs/${event.clubId}`)} 
@@ -217,6 +284,9 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
 
                 <div style={{ marginTop: '12px' }}>
                     <button 
+                        type="button"
+                        aria-expanded={showExportDropdown}
+                        aria-haspopup="true"
                         onClick={() => setShowExportDropdown(!showExportDropdown)} 
                         className="btn btn-outline" 
                         style={{ 

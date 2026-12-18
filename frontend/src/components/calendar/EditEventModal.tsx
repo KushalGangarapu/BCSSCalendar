@@ -40,7 +40,17 @@ export const EditEventModal = ({
     const [selectedTags, setSelectedTags] = useState<string[]>([]);
     const [recurring, setRecurring] = useState<string>('');
     const [recurrenceEndDate, setRecurrenceEndDate] = useState('');
+    const [recurrenceMetaLoading, setRecurrenceMetaLoading] = useState(false);
     const [endTimeRevision, setEndTimeRevision] = useState(0);
+
+    useEffect(() => {
+        if (!event) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !submitting) onClose();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [event, submitting, onClose]);
 
     useEffect(() => {
         if (!event) return;
@@ -52,29 +62,31 @@ export const EditEventModal = ({
         setSelectedTags(event.tags || []);
 
         const parsedStart = event.date ? toSchoolTime(event.date) : null;
+        const validStart = parsedStart && !isNaN(parsedStart.getTime()) ? parsedStart : null;
         const parsedEnd = event.endDate ? toSchoolTime(event.endDate) : null;
+        const validEnd = parsedEnd && !isNaN(parsedEnd.getTime()) ? parsedEnd : null;
 
-        const startDayStr = parsedStart ? format(parsedStart, 'yyyy-MM-dd') : '';
-        const endDayStr = parsedEnd ? format(parsedEnd, 'yyyy-MM-dd') : '';
-        const hours = parsedStart ? parsedStart.getHours() : 0;
-        const minutes = parsedStart ? parsedStart.getMinutes() : 0;
+        const startDayStr = validStart ? format(validStart, 'yyyy-MM-dd') : '';
+        const endDayStr = validEnd ? format(validEnd, 'yyyy-MM-dd') : '';
+        const hours = validStart ? validStart.getHours() : 0;
+        const minutes = validStart ? validStart.getMinutes() : 0;
 
-        const mode: ScheduleMode = parsedStart
+        const mode: ScheduleMode = validStart
             ? detectScheduleMode(event.date, event.endDate, event.tags)
             : 'timed';
         if (mode === 'holiday' || mode === 'observance') {
             setTimeStr('09:00');
         } else if (mode === 'allDay') {
             setTimeStr('08:00');
-        } else if (parsedStart) {
+        } else if (validStart) {
             setTimeStr(`${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`);
         }
         setScheduleMode(mode);
-        if (parsedStart) setDateStr(startDayStr);
+        if (validStart) setDateStr(startDayStr);
 
-        if (parsedEnd) {
-            const endHours = parsedEnd.getHours();
-            const endMinutes = parsedEnd.getMinutes();
+        if (validEnd) {
+            const endHours = validEnd.getHours();
+            const endMinutes = validEnd.getMinutes();
             const sameDay = startDayStr === endDayStr;
             const isEndTimeSpecific = !(endHours === 23 && endMinutes === 59) && !(sameDay && endHours === 0 && endMinutes === 0);
 
@@ -93,6 +105,7 @@ export const EditEventModal = ({
         setRecurrenceEndDate('');
         let active = true;
         if (event.recurring && event.id) {
+            setRecurrenceMetaLoading(true);
             fetch(`${import.meta.env.VITE_API_URL}/api/events/${event.id}`)
                 .then(r => (r.ok ? r.json() : null))
                 .then(data => {
@@ -100,7 +113,12 @@ export const EditEventModal = ({
                         setRecurrenceEndDate(format(toSchoolTime(data.recurrenceEndDate), 'yyyy-MM-dd'));
                     }
                 })
-                .catch(() => {});
+                .catch(() => {})
+                .finally(() => {
+                    if (active) setRecurrenceMetaLoading(false);
+                });
+        } else {
+            setRecurrenceMetaLoading(false);
         }
         return () => {
             active = false;
@@ -119,7 +137,7 @@ export const EditEventModal = ({
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (submitting) return;
+        if (submitting || recurrenceMetaLoading) return;
         if (!title.trim()) {
             toast('Please provide an event title', 'error');
             return;
@@ -189,13 +207,13 @@ export const EditEventModal = ({
                 headers: { 'Content-Type': 'application/json' },
                 credentials: 'include',
                 body: JSON.stringify({
-                    title,
+                    title: title.trim(),
                     date: startDt.toISOString(),
                     endDate: endDt ? endDt.toISOString() : null,
                     recurrenceEndDate: recurring && recurrenceEndDate
                         ? fromSchoolTime(`${recurrenceEndDate}T23:59:59`).toISOString()
                         : null,
-                    description,
+                    description: description.trim() ? description : null,
                     clubId: clubId || null,
                     recurring: recurring || null,
                     tags: finalTags,
@@ -207,7 +225,7 @@ export const EditEventModal = ({
                 onSaveSuccess();
                 onClose();
             } else {
-                const data = await res.json();
+                const data = await res.json().catch(() => ({}));
                 toast(data.error || 'Failed to update event', 'error');
             }
         } catch (err) {
@@ -219,16 +237,22 @@ export const EditEventModal = ({
     };
 
     return (
-        <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1100 }}>
+        <div className="modal-overlay" onClick={() => !submitting && onClose()}>
             <div
                 className="modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Edit Event"
                 onClick={e => e.stopPropagation()}
                 style={{
-                    maxWidth: '560px',
+                    ...(isMobile ? {} : { maxWidth: '560px' }),
                     position: 'relative',
                 }}
             >
                 <button
+                    type="button"
+                    aria-label="Close modal"
+                    disabled={submitting}
                     onClick={onClose}
                     className="btn btn-ghost"
                     style={{ position: 'absolute', top: '18px', right: '18px', padding: '8px', color: 'var(--text-muted)' }}
@@ -472,11 +496,11 @@ export const EditEventModal = ({
                         <button
                             type="submit"
                             className="btn btn-red"
-                            disabled={submitting}
+                            disabled={submitting || recurrenceMetaLoading}
                             style={{ flex: 1, gap: '8px' }}
                         >
                             <Save size={16} />
-                            {submitting ? 'Saving...' : 'Save Changes'}
+                            {submitting ? 'Saving...' : recurrenceMetaLoading ? 'Loading series...' : 'Save Changes'}
                         </button>
                     </div>
                 </form>

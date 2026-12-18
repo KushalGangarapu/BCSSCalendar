@@ -55,7 +55,7 @@ export const generateGoogleCalendarUrl = (event: CalendarEvent, recurrenceEndDat
 
     const cleanDescription = (event.description || '').replace(
         new RegExp(MARKDOWN_LINK_REGEX.source, 'g'),
-        '$1 ($2)'
+        (_m, label: string, url: string) => `${label.replace(/\\([[\]\\])/g, '$1')} (${url})`
     );
 
     const details = encodeURIComponent(

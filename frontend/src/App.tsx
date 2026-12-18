@@ -42,7 +42,7 @@ const FollowLinkHandler = () => {
 
     const knownClubIds = new Set(clubs.map(c => c.id));
     const hasUnknownId = incoming.some(id => !knownClubIds.has(id));
-    if (hasUnknownId && !hasSynced) return;
+    if (hasUnknownId && !hasSynced && loading) return;
 
     const sig = `${location.pathname}${location.search}`;
     if (processedRef.current === sig) return;

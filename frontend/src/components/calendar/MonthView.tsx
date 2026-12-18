@@ -73,7 +73,18 @@ export const MonthView = ({
                         {dateMatch.map((ev: EventItem) => {
                             const style = getEventStyle(ev);
                             return (
-                                <div key={ev.id} onClick={() => onEventClick(ev)} style={{
+                                <div
+                                    key={ev.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => onEventClick(ev)}
+                                    onKeyDown={(e) => {
+                                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                            e.preventDefault();
+                                            onEventClick(ev);
+                                        }
+                                    }}
+                                    style={{
                                     position: 'relative',
                                     borderRadius: '6px',
                                     padding: isMobile ? '3px 6px' : '4px 8px',

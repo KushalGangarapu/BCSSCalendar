@@ -38,11 +38,16 @@ export const ClubsDirectory = () => {
                 setDropdownOpen(false);
             }
         };
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setDropdownOpen(false);
+        };
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('touchstart', handleClickOutside);
+        document.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
+            document.removeEventListener('keydown', handleKeyDown);
         };
     }, []);
 
@@ -138,6 +143,8 @@ export const ClubsDirectory = () => {
                     <div ref={dropdownRef} style={{ position: 'relative', width: isMobile ? '100%' : 'auto' }}>
                         <button
                             type="button"
+                            aria-expanded={dropdownOpen}
+                            aria-haspopup="true"
                             onClick={() => setDropdownOpen(!dropdownOpen)}
                             className="btn btn-outline"
                             style={{

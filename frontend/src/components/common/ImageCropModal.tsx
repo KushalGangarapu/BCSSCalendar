@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Cropper, { type Area } from 'react-easy-crop';
 import { X, Crop, Loader2, ZoomIn, ZoomOut, RotateCw, RotateCcw, Image as ImageIcon } from 'lucide-react';
@@ -17,6 +17,14 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
     const [crop, setCrop] = useState({ x: 0, y: 0 });
     const [zoom, setZoom] = useState(1);
     const [rotation, setRotation] = useState(0);
+
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !uploading) onCancel();
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [uploading, onCancel]);
     const [croppedArea, setCroppedArea] = useState<Area | null>(null);
     const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
 
@@ -33,6 +41,7 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
     const previewStyle = (() => {
         if (!croppedArea || rotation !== 0) return null;
         const { x, y, width, height } = croppedArea;
+        if (width <= 0 || height <= 0) return null;
         const posX = width >= 100 ? 0 : (x / (100 - width)) * 100;
         const posY = height >= 100 ? 0 : (y / (100 - height)) * 100;
         return {
@@ -49,32 +58,41 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
     };
 
     return createPortal(
-        <div className="modal-overlay" style={{
-            position: 'fixed',
-            top: 0, bottom: 0, left: 0, right: 0,
-            zIndex: 9999,
-            background: 'rgba(10, 14, 26, 0.88)',
-            backdropFilter: 'blur(12px)',
-            WebkitBackdropFilter: 'blur(12px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px'
-        }}>
-            <div className="modal" style={{
-                width: '100%',
-                maxWidth: '620px',
-                maxHeight: '92dvh',
-                overflowY: 'auto',
-                padding: isMobile ? '20px 16px calc(env(safe-area-inset-bottom, 0px) + 20px)' : '28px',
-                background: '#FFFFFF',
-                boxShadow: '0 25px 60px rgba(0,0,0,0.5)'
-            }}>
+        <div
+            className="modal-overlay"
+            style={{
+                position: 'fixed',
+                top: 0, bottom: 0, left: 0, right: 0,
+                zIndex: 9999,
+                background: 'rgba(10, 14, 26, 0.88)',
+                backdropFilter: 'blur(12px)',
+                WebkitBackdropFilter: 'blur(12px)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '20px'
+            }}
+        >
+            <div
+                className="modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Crop Banner Photo"
+                style={{
+                    width: '100%',
+                    maxWidth: '620px',
+                    maxHeight: '92dvh',
+                    overflowY: 'auto',
+                    padding: isMobile ? '20px 16px calc(env(safe-area-inset-bottom, 0px) + 20px)' : '28px',
+                    background: '#FFFFFF',
+                    boxShadow: '0 25px 60px rgba(0,0,0,0.5)'
+                }}
+            >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                     <h3 style={{ fontSize: '1.3rem', fontFamily: 'var(--font-display)', margin: 0, display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
                         <Crop size={22} style={{ color: 'var(--bcss-red)' }} /> Crop Banner Photo
                     </h3>
-                    <button onClick={onCancel} className="btn btn-ghost" style={{ padding: '8px' }}>
+                    <button type="button" aria-label="Close crop dialog" disabled={uploading} onClick={onCancel} className="btn btn-ghost" style={{ padding: '8px' }}>
                         <X size={20} />
                     </button>
                 </div>
@@ -104,6 +122,7 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
                     </button>
                     <input
                         type="range"
+                        aria-label="Crop zoom"
                         value={zoom}
                         min={1} max={4} step={0.1}
                         onChange={(e) => setZoom(Number(e.target.value))}
@@ -136,11 +155,11 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px', flexWrap: 'wrap' }}>
-                    <button onClick={onCancel} className="btn btn-outline">Cancel</button>
-                    <button onClick={onUseOriginal} disabled={uploading} className="btn btn-outline" style={{ gap: '8px' }}>
+                    <button type="button" onClick={onCancel} disabled={uploading} className="btn btn-outline">Cancel</button>
+                    <button type="button" onClick={onUseOriginal} disabled={uploading} className="btn btn-outline" style={{ gap: '8px' }}>
                         <ImageIcon size={15} /> Use original
                     </button>
-                    <button onClick={() => croppedAreaPixels && onConfirm(croppedAreaPixels, rotation)} disabled={uploading || !croppedAreaPixels} className="btn btn-red" style={{ gap: '8px' }}>
+                    <button type="button" onClick={() => croppedAreaPixels && onConfirm(croppedAreaPixels, rotation)} disabled={uploading || !croppedAreaPixels} className="btn btn-red" style={{ gap: '8px' }}>
                         {uploading ? <><Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Processing...</> : 'Crop & Upload'}
                     </button>
                 </div>

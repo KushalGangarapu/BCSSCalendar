@@ -73,9 +73,11 @@ export function filterRecurringEvents<T extends BaseEvent>(events: T[]): T[] {
         const evStart = typeof ev.date === 'string' ? new Date(ev.date) : (ev.date instanceof Date ? ev.date : new Date());
         const evEnd = ev.endDate ? (typeof ev.endDate === 'string' ? new Date(ev.endDate) : (ev.endDate instanceof Date ? ev.endDate : evStart)) : null;
 
-        // Match Dashboard/ClubPage upcoming definition: explicit endDate, endOfSchoolDay for all-day, or +1h fallback
-        const effectiveEnd = evEnd
-            ?? (isAllDayEvent(evStart, null) ? endOfSchoolDay(evStart) : new Date(evStart.getTime() + 60 * 60 * 1000));
+        // Match Dashboard/ClubPage/backend upcoming definition: endOfSchoolDay for all-day
+        // (including midnight multi-day endDate), explicit endDate for timed, or +1h fallback
+        const effectiveEnd = isAllDayEvent(evStart, evEnd)
+            ? endOfSchoolDay(evEnd ?? evStart)
+            : (evEnd ?? new Date(evStart.getTime() + 60 * 60 * 1000));
         const isPast = effectiveEnd < now;
 
         if (isPast) {

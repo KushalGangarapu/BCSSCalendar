@@ -91,11 +91,11 @@ export const TimeInput = ({
 
     const handlePeriodChange = (nextPeriod: 'AM' | 'PM') => {
         setUserPeriodOverride(nextPeriod);
-        if (draftText !== null) {
+        if (draftText !== null && draftText.trim() !== '') {
             commitText(draftText, nextPeriod);
             return;
         }
-        if (parts) {
+        if (draftText === null && parts) {
             onChange(joinTime12h(parts.hour, parts.minute, nextPeriod));
         }
     };

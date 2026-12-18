@@ -32,7 +32,11 @@ export const AgendaView = ({
         if (ev.endDate) {
             const endKey = schoolDayKey(ev.endDate);
             if (endKey !== startKey) {
-                if (startKey !== todayStr && todayStr >= startKey && todayStr <= endKey) {
+                if (!grouped[endKey]) grouped[endKey] = [];
+                if (!grouped[endKey].some((e: EventItem) => e.id === ev.id)) {
+                    grouped[endKey].push(ev);
+                }
+                if (startKey !== todayStr && endKey !== todayStr && todayStr > startKey && todayStr < endKey) {
                     if (!grouped[todayStr]) grouped[todayStr] = [];
                     if (!grouped[todayStr].some((e: EventItem) => e.id === ev.id)) {
                         grouped[todayStr].push(ev);
@@ -97,7 +101,15 @@ export const AgendaView = ({
                                         return (
                                             <div 
                                                 key={ev.id} 
+                                                role="button"
+                                                tabIndex={0}
                                                 onClick={() => onEventClick(ev)} 
+                                                onKeyDown={(e) => {
+                                                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                        e.preventDefault();
+                                                        onEventClick(ev);
+                                                    }
+                                                }}
                                                 style={{
                                                     position: 'relative', 
                                                     borderRadius: 'var(--radius-md)',

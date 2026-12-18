@@ -2,10 +2,10 @@ import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { prisma } from '../prismaClient';
-import { addWeeks, addMonths, addDays, format } from 'date-fns';
+import { addDays, format } from 'date-fns';
 import { toZonedTime, fromZonedTime } from 'date-fns-tz';
-import { clearCache, getCache, setCache } from '../utils/cache';
-import { getArchiveCutoffDate, buildActiveEventsWhere, buildArchivedEventsWhere, buildUpcomingEventsWhere } from '../utils/archiveUtils';
+import { clearCache, getCache, getCacheGeneration, setCache } from '../utils/cache';
+import { getArchiveCutoffDate, isUpcomingEventAt, buildActiveEventsWhere, buildArchivedEventsWhere, buildUpcomingEventsWhere } from '../utils/archiveUtils';
 import { dispatchEventPushNotifications } from '../utils/pushService';
 
 const VALID_RECURRING = ['weekly', 'biweekly', 'monthly'] as const;
@@ -28,7 +28,7 @@ const buildSeriesWhere = (event: {
 }): Prisma.EventWhereInput =>
     event.seriesId
         ? { seriesId: event.seriesId }
-        : { title: event.title, clubId: event.clubId, recurring: event.recurring };
+        : { title: event.title, clubId: event.clubId, recurring: event.recurring, seriesId: null };
 
 type ValidatedEventInput =
     | {
@@ -181,13 +181,20 @@ const validateEventInput = (body: Record<string, unknown> | undefined): Validate
 const SCHOOL_TZ = 'Etc/GMT+7';
 
 const addOccurrences = (base: Date, count: number, freq: Recurring): Date => {
-    const zoned = toZonedTime(base, SCHOOL_TZ);
-    const shifted = freq === 'weekly'
-        ? addWeeks(zoned, count)
-        : freq === 'biweekly'
-            ? addWeeks(zoned, count * 2)
-            : addMonths(zoned, count);
-    return fromZonedTime(shifted, SCHOOL_TZ);
+    const wall = new Date(schoolWallMs(base));
+    if (freq === 'weekly') {
+        wall.setUTCDate(wall.getUTCDate() + count * 7);
+    } else if (freq === 'biweekly') {
+        wall.setUTCDate(wall.getUTCDate() + count * 14);
+    } else {
+        const desiredMonth = wall.getUTCMonth() + count;
+        const day = wall.getUTCDate();
+        wall.setUTCDate(1);
+        wall.setUTCMonth(desiredMonth);
+        const daysInTargetMonth = new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, 0)).getUTCDate();
+        wall.setUTCDate(Math.min(day, daysInTargetMonth));
+    }
+    return schoolWallToInstant(wall.getTime());
 };
 
 // End of the current academic school year (June 30th), in school-local time.
@@ -249,6 +256,7 @@ export const getEvents = async (req: Request, res: Response) => {
                 return res.json(cached);
             }
         }
+        const cacheGen = getCacheGeneration();
 
         const now = new Date();
         const archiveCutoff = getArchiveCutoffDate(now);
@@ -290,6 +298,27 @@ export const getEvents = async (req: Request, res: Response) => {
             const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 50;
             const skip = (page - 1) * limit;
 
+            if (range === 'upcoming') {
+                const candidates = await prisma.event.findMany({
+                    where,
+                    include: { club: true },
+                    orderBy,
+                });
+                const filtered = candidates.filter(e => isUpcomingEventAt(e, now));
+                const total = filtered.length;
+                const events = filtered.slice(skip, skip + limit);
+                const totalPages = Math.max(1, Math.ceil(total / limit));
+                res.setHeader('X-Cache', 'BYPASS');
+                return res.json({
+                    events,
+                    total,
+                    page,
+                    limit,
+                    totalPages,
+                    hasMore: page < totalPages,
+                });
+            }
+
             const [events, total] = await Promise.all([
                 prisma.event.findMany({
                     where,
@@ -313,13 +342,16 @@ export const getEvents = async (req: Request, res: Response) => {
             });
         }
 
-        const events = await prisma.event.findMany({
+        const rawEvents = await prisma.event.findMany({
             where,
             include: { club: true },
             orderBy,
         });
+        const events = range === 'upcoming'
+            ? rawEvents.filter(e => isUpcomingEventAt(e, now))
+            : rawEvents;
         if (!search) {
-            setCache(`events_${range}`, events);
+            setCache(`events_${range}`, events, cacheGen);
         }
         res.setHeader('X-Cache', 'MISS');
         res.json(events);
@@ -469,6 +501,7 @@ export const getEventById = async (req: Request, res: Response) => {
             return res.json(cached);
         }
 
+        const cacheGen = getCacheGeneration();
         const event = await prisma.event.findUnique({
             where: { id: id as string },
             include: { club: true }
@@ -497,7 +530,7 @@ export const getEventById = async (req: Request, res: Response) => {
             recurrenceEndDate
         };
 
-        setCache(cacheKey, eventData);
+        setCache(cacheKey, eventData, cacheGen);
         res.setHeader('X-Cache', 'MISS');
         res.json(eventData);
     } catch (error) {
@@ -585,8 +618,18 @@ export const updateEvent = async (req: Request, res: Response): Promise<void> =>
                     ...(toDeleteIds.length > 0 ? [prisma.event.deleteMany({ where: { id: { in: toDeleteIds } } })] : [])
                 ]);
             } else {
-                // Updating recurring series (preserve seriesId or backfill one for legacy rows)
-                const activeSeriesId = originalEvent.seriesId || uuidv4();
+                // Updating recurring series: split with a fresh seriesId when earlier
+                // occurrences remain untouched so the old and new slices don't merge.
+                const earlierOccurrence = await prisma.event.findFirst({
+                    where: {
+                        ...buildSeriesWhere(originalEvent),
+                        date: { lt: originalEvent.date },
+                    },
+                    select: { id: true },
+                });
+                const activeSeriesId = earlierOccurrence
+                    ? uuidv4()
+                    : (originalEvent.seriesId || uuidv4());
                 const updates: Prisma.PrismaPromise<unknown>[] = [];
                 const toDeleteIds: string[] = [];
                 let latestEventDate = newDate;

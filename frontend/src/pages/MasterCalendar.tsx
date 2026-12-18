@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
-    format, addMonths, subMonths, addDays, startOfMonth, endOfMonth, startOfWeek
+    format, addMonths, subMonths, addDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek
 } from 'date-fns';
 import { ChevronLeft, ChevronRight, Plus, Heart, List, Map, Calendar as CalIcon, LayoutGrid, Printer } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -20,7 +20,7 @@ import { useAppData } from '../hooks/useAppData';
 import { useToast } from '../hooks/useToast';
 import type { EventItem } from '../context/DataContext';
 import { filterRecurringEvents } from '../utils/recurringUtils';
-import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, getTagPillColor, schoolDayKey, toSchoolTime } from '../utils/timeUtils';
+import { OBSERVANCE_TAG, NO_SCHOOL_TAG, MARKER_TAGS, getTagPillColor, schoolDayKey, toSchoolTime, fromSchoolTime } from '../utils/timeUtils';
 import { getFollowedClubIds, subscribeFollowedClubsChange } from '../utils/followUtils';
 
 // Color-coding for event types
@@ -67,7 +67,8 @@ export const MasterCalendar = () => {
     useEffect(() => {
         if (!archiveCutoff || archivedEventCount <= 0 || archivedLoaded) return;
         const cutoffDate = new Date(archiveCutoff);
-        if (startOfWeek(startOfMonth(month)) < cutoffDate) {
+        const gridStartSchool = fromSchoolTime(`${format(startOfWeek(startOfMonth(month)), 'yyyy-MM-dd')}T00:00:00.000`);
+        if (gridStartSchool < cutoffDate) {
             void loadArchivedEvents();
         }
     }, [month, archiveCutoff, archivedEventCount, archivedLoaded, loadArchivedEvents]);
@@ -76,9 +77,20 @@ export const MasterCalendar = () => {
         refreshData('all');
     };
 
+    const printTitle = (() => {
+        if (view === 'agenda') return 'Upcoming School Agenda';
+        if (view === 'day') return format(month, 'EEEE, MMMM d, yyyy');
+        if (view === 'week') {
+            const wStart = startOfWeek(month);
+            const wEnd = endOfWeek(month);
+            return `Week of ${format(wStart, 'MMM d')} – ${format(wEnd, 'MMM d, yyyy')}`;
+        }
+        return format(month, 'MMMM yyyy');
+    })();
+
     const handleExportPDF = () => {
         const originalTitle = document.title;
-        document.title = `BCSS Calendar - ${format(month, 'MMMM yyyy')}`;
+        document.title = `BCSS Calendar - ${printTitle}`;
         window.print();
         setTimeout(() => {
             document.title = originalTitle || 'Master Calendar | BCSS Calendar';
@@ -449,55 +461,59 @@ export const MasterCalendar = () => {
                             </button>
                         )}
 
-                        <button 
-                            onClick={() => setMonth(view === 'month' || view === 'agenda' ? subMonths(month, 1) : addDays(month, view === 'week' ? -7 : -1))} 
-                            className="btn btn-outline" 
-                            style={{ 
-                                width: isMobile ? '30px' : '34px', 
-                                height: isMobile ? '30px' : '34px', 
-                                borderRadius: '50%', 
-                                padding: 0, 
-                                color: 'var(--text-main)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                background: '#FFFFFF'
-                            }}
-                            title="Previous"
-                        >
-                            <ChevronLeft size={15} />
-                        </button>
+                        {view !== 'agenda' && (
+                            <>
+                                <button 
+                                    onClick={() => setMonth(view === 'month' ? subMonths(month, 1) : addDays(month, view === 'week' ? -7 : -1))} 
+                                    className="btn btn-outline" 
+                                    style={{ 
+                                        width: isMobile ? '30px' : '34px', 
+                                        height: isMobile ? '30px' : '34px', 
+                                        borderRadius: '50%', 
+                                        padding: 0, 
+                                        color: 'var(--text-main)',
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        background: '#FFFFFF'
+                                    }}
+                                    title="Previous"
+                                >
+                                    <ChevronLeft size={15} />
+                                </button>
 
-                        <button 
-                            onClick={() => setMonth(toSchoolTime(new Date()))} 
-                            className="btn btn-outline" 
-                            style={{ 
-                                height: isMobile ? '30px' : '34px', 
-                                padding: isMobile ? '0 8px' : '0 12px', 
-                                borderRadius: 'var(--radius-pill)', 
-                                fontSize: isMobile ? '0.74rem' : '0.82rem', 
-                                fontWeight: 800, 
-                                color: 'var(--text-main)',
-                                background: '#FFFFFF'
-                            }}
-                        >
-                            Today
-                        </button>
+                                <button 
+                                    onClick={() => setMonth(toSchoolTime(new Date()))} 
+                                    className="btn btn-outline" 
+                                    style={{ 
+                                        height: isMobile ? '30px' : '34px', 
+                                        padding: isMobile ? '0 8px' : '0 12px', 
+                                        borderRadius: 'var(--radius-pill)', 
+                                        fontSize: isMobile ? '0.74rem' : '0.82rem', 
+                                        fontWeight: 800, 
+                                        color: 'var(--text-main)',
+                                        background: '#FFFFFF'
+                                    }}
+                                >
+                                    Today
+                                </button>
 
-                        <button 
-                            onClick={() => setMonth(view === 'month' || view === 'agenda' ? addMonths(month, 1) : addDays(month, view === 'week' ? 7 : 1))} 
-                            className="btn btn-outline" 
-                            style={{ 
-                                width: isMobile ? '30px' : '34px', 
-                                height: isMobile ? '30px' : '34px', 
-                                borderRadius: '50%', 
-                                padding: 0, 
-                                color: 'var(--text-main)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                background: '#FFFFFF'
-                            }}
-                            title="Next"
-                        >
-                            <ChevronRight size={15} />
-                        </button>
+                                <button 
+                                    onClick={() => setMonth(view === 'month' ? addMonths(month, 1) : addDays(month, view === 'week' ? 7 : 1))} 
+                                    className="btn btn-outline" 
+                                    style={{ 
+                                        width: isMobile ? '30px' : '34px', 
+                                        height: isMobile ? '30px' : '34px', 
+                                        borderRadius: '50%', 
+                                        padding: 0, 
+                                        color: 'var(--text-main)',
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        background: '#FFFFFF'
+                                    }}
+                                    title="Next"
+                                >
+                                    <ChevronRight size={15} />
+                                </button>
+                            </>
+                        )}
                     </div>
                 </div>
             </div>
@@ -560,6 +576,7 @@ export const MasterCalendar = () => {
                         categoryColor={selectedEvent ? categories.find(c => c.name.toLowerCase().trim() === (selectedEvent.club?.category || '').toLowerCase().trim())?.color : undefined}
                         isAdmin={isAdmin}
                         onEditEvent={setEditingEvent}
+                        onDeleteEvent={handleDelete}
                     />
 
                     {editingEvent && (
@@ -582,14 +599,25 @@ export const MasterCalendar = () => {
                         try {
                             const startKey = schoolDayKey(ev.date);
                             const endKey = ev.endDate ? schoolDayKey(ev.endDate) : startKey;
-                            const mStartKey = format(startOfMonth(month), 'yyyy-MM-dd');
-                            const mEndKey = format(endOfMonth(month), 'yyyy-MM-dd');
-                            return startKey <= mEndKey && endKey >= mStartKey;
+                            if (view === 'agenda') {
+                                return endKey >= schoolDayKey(new Date());
+                            }
+                            const rangeStart = view === 'week'
+                                ? format(startOfWeek(month), 'yyyy-MM-dd')
+                                : view === 'day'
+                                    ? format(month, 'yyyy-MM-dd')
+                                    : format(startOfMonth(month), 'yyyy-MM-dd');
+                            const rangeEnd = view === 'week'
+                                ? format(endOfWeek(month), 'yyyy-MM-dd')
+                                : view === 'day'
+                                    ? format(month, 'yyyy-MM-dd')
+                                    : format(endOfMonth(month), 'yyyy-MM-dd');
+                            return startKey <= rangeEnd && endKey >= rangeStart;
                         } catch {
                             return false;
                         }
                     })} 
-                    title={format(month, 'MMMM yyyy')} 
+                    title={printTitle} 
                     categories={categories}
                 />,
                 document.body

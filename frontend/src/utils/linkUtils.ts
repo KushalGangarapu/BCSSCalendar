@@ -5,8 +5,8 @@ export const isSafeUrl = (url?: string): boolean => {
     return trimmed.startsWith('https://') || trimmed.startsWith('http://') || trimmed.startsWith('mailto:');
 };
 
-// Robust Markdown link regex supporting balanced parentheses in URLs (e.g. Wikipedia links)
-export const MARKDOWN_LINK_REGEX = /\[([^\]]+)\]\((https?:\/\/[^\s()]+(?:\([^\s()]+\)[^\s()]*)*)\)/g;
+// Robust Markdown link regex supporting escaped brackets in labels and balanced parentheses in URLs
+export const MARKDOWN_LINK_REGEX = /\[((?:\\.|[^\]])+)\]\((https?:\/\/[^\s()]+(?:\([^\s()]+\)[^\s()]*)*)\)/g;
 
 // Utility to extract all valid external URLs and Markdown links from text
 export const extractLinksFromText = (text?: string | null): Array<{ label: string; url: string }> => {
@@ -19,7 +19,7 @@ export const extractLinksFromText = (text?: string | null): Array<{ label: strin
     let match: RegExpExecArray | null;
     const mdRegex = new RegExp(MARKDOWN_LINK_REGEX.source, 'g');
     while ((match = mdRegex.exec(text)) !== null) {
-        const label = match[1].trim();
+        const label = match[1].replace(/\\([[\]\\])/g, '$1').trim();
         const url = match[2].trim();
         if (isSafeUrl(url) && !seenUrls.has(url)) {
             seenUrls.add(url);
@@ -90,20 +90,30 @@ export const normalizeSocialUrl = (
     let value = raw.trim();
     if (!value) return null;
 
-    // Extract optional trailing platform annotation like "bcss_crochet.club (instagram)"
+    // Extract optional trailing platform annotation matching the target field
     let hintedPlatform: SocialPlatform | undefined = platform;
-    const hintMatch = value.match(/\s*\((instagram|ig|discord)\)\s*$/i);
-    if (hintMatch) {
-        const hint = hintMatch[1].toLowerCase();
-        if (!hintedPlatform) {
+    if (platform === 'instagram') {
+        value = value.replace(/\s*\((instagram|ig)\)\s*$/i, '').trim();
+    } else if (platform === 'discord') {
+        value = value.replace(/\s*\(discord\)\s*$/i, '').trim();
+    } else {
+        const hintMatch = value.match(/\s*\((instagram|ig|discord)\)\s*$/i);
+        if (hintMatch) {
+            const hint = hintMatch[1].toLowerCase();
             hintedPlatform = hint === 'discord' ? 'discord' : 'instagram';
+            value = value.slice(0, hintMatch.index).trim();
         }
-        value = value.slice(0, hintMatch.index).trim();
     }
 
     if (!value || DANGEROUS_SCHEME_REGEX.test(value)) {
         return null;
     }
+
+    const authority = value.split('/')[0];
+    const isSchemeLessUrl =
+        !/\s/.test(value) &&
+        !authority.includes('@') &&
+        (/^www\./i.test(value) || (value.includes('/') && value.includes('.')));
 
     let candidate: string | null = null;
 
@@ -111,7 +121,7 @@ export const normalizeSocialUrl = (
         candidate = value;
     } else if (KNOWN_SOCIAL_HOST_REGEX.test(value)) {
         candidate = `https://${value}`;
-    } else if (/^www\./i.test(value) && !/\s/.test(value)) {
+    } else if (isSchemeLessUrl) {
         candidate = `https://${value}`;
     } else if (hintedPlatform === 'instagram' || (!hintedPlatform && value.startsWith('@'))) {
         const handle = value.replace(/^@+/, '').replace(/\/+$/, '');
@@ -125,8 +135,6 @@ export const normalizeSocialUrl = (
         } else if (DISCORD_INVITE_CODE_REGEX.test(cleaned)) {
             candidate = `https://discord.gg/${cleaned}`;
         }
-    } else if (!/\s/.test(value) && value.includes('/') && value.includes('.')) {
-        candidate = `https://${value}`;
     }
 
     if (!candidate || !isSafeUrl(candidate)) {

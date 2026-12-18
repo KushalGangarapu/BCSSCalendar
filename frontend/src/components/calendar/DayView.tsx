@@ -49,7 +49,15 @@ export const DayView = ({
                         return (
                             <div 
                                 key={ev.id} 
+                                role="button"
+                                tabIndex={0}
                                 onClick={() => onEventClick(ev)} 
+                                onKeyDown={(e) => {
+                                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                        e.preventDefault();
+                                        onEventClick(ev);
+                                    }
+                                }}
                                 style={{
                                     position: 'relative', 
                                     borderRadius: 'var(--radius-lg)',
@@ -88,7 +96,7 @@ export const DayView = ({
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                         <span className="pill" style={{ background: style.background || 'var(--bcss-red)', color: '#fff', border: 'none', padding: '5px 12px', fontSize: '0.75rem', fontWeight: 800 }}>
-                                            {ev.club?.category || ev.tags?.find(t => t.trim().toLowerCase() !== 'school event') || 'School Event'}
+                                            {ev.tags?.find(t => t.trim().toLowerCase() !== 'school event') || ev.club?.category || 'School Event'}
                                         </span>
                                     </div>
                                 </div>

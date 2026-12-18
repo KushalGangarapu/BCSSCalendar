@@ -153,7 +153,9 @@ export const isEventLive = (eventDateISO: string, endDateISO?: string | null): b
     const now = new Date();
 
     if (endDateISO) {
-        const endTime = parseISO(endDateISO);
+        const endTime = isAllDayEvent(eventTime, endDateISO)
+            ? endOfSchoolDay(endDateISO)
+            : parseISO(endDateISO);
         return now >= eventTime && now <= endTime;
     }
 

@@ -1,10 +1,8 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
-import { toZonedTime, fromZonedTime } from 'date-fns-tz';
-import { format } from 'date-fns';
 import { prisma } from '../prismaClient';
-import { clearCache, getCache, setCache } from '../utils/cache';
-import { SCHOOL_TZ, getArchiveCutoffDate, buildActiveEventsWhere, buildArchivedEventsWhere, buildUpcomingEventsWhere } from '../utils/archiveUtils';
+import { clearCache, getCache, getCacheGeneration, setCache } from '../utils/cache';
+import { getArchiveCutoffDate, getTodaySchoolMidnight, isUpcomingEventAt, buildActiveEventsWhere, buildArchivedEventsWhere, buildUpcomingEventsWhere } from '../utils/archiveUtils';
 
 // Recurring series are identified by seriesId when present, falling back to
 // title + clubId + cadence for legacy rows where seriesId is null.
@@ -27,64 +25,80 @@ const countDistinctSeries = <T extends { seriesId?: string | null; title: string
     return count;
 };
 
-const isUpcomingEventAt = (e: { date: Date | string; endDate?: Date | string | null }, now: Date): boolean => {
-    const start = e.date instanceof Date ? e.date : new Date(e.date);
-    const end = e.endDate ? (e.endDate instanceof Date ? e.endDate : new Date(e.endDate)) : null;
-    if (end) return end >= now;
-    const zoned = toZonedTime(start, SCHOOL_TZ);
-    if (zoned.getHours() === 0 && zoned.getMinutes() === 0) {
-        const dayKey = format(zoned, 'yyyy-MM-dd');
-        return fromZonedTime(`${dayKey}T23:59:59.999`, SCHOOL_TZ) >= now;
-    }
-    return start.getTime() + 60 * 60 * 1000 >= now.getTime();
-};
-
 const countUpcomingEvents = async (now: Date): Promise<number> => {
     const dayStartLookback = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const todaySchoolMidnight = getTodaySchoolMidnight(now);
     const candidates = await prisma.event.findMany({
         where: {
-            OR: [{ date: { gte: dayStartLookback } }, { endDate: { gte: now } }],
+            OR: [{ date: { gte: dayStartLookback } }, { endDate: { gte: todaySchoolMidnight } }],
         },
         select: { date: true, endDate: true, seriesId: true, title: true, clubId: true, recurring: true },
     });
     return countDistinctSeries(candidates.filter((e) => isUpcomingEventAt(e, now)));
 };
 
+const RESERVED_MARKER_CATEGORIES = new Set(['no school', 'observed day', 'holiday']);
+const DEFAULT_METRICS_ID = 'default-metrics';
+
+const isReservedMarkerCategory = (category: string): boolean =>
+    RESERVED_MARKER_CATEGORIES.has(category.trim().toLowerCase());
+
 type NormalizeResult = { ok: true; value: string | null } | { ok: false; error: string };
 
 const isValidHttpUrl = (value: string): boolean => {
     try {
         const parsed = new URL(value);
-        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        return (
+            (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+            !parsed.username &&
+            !parsed.password &&
+            parsed.hostname.includes('.')
+        );
     } catch {
         return false;
     }
+};
+
+const normalizeSchemeLessUrl = (value: string): string | null => {
+    if (!/^www\./i.test(value) && !(value.includes('/') && value.includes('.'))) {
+        return null;
+    }
+    if (/\s/.test(value)) return null;
+    const authority = value.split('/')[0] ?? '';
+    if (authority.includes('@')) return null;
+    const candidate = `https://${value}`;
+    return isValidHttpUrl(candidate) ? new URL(candidate).toString() : null;
 };
 
 const normalizeInstagramLink = (raw: unknown): NormalizeResult => {
     if (raw === undefined || raw === null) return { ok: true, value: null };
     if (typeof raw !== 'string') return { ok: false, error: 'Instagram link must be a string' };
 
-    const cleaned = raw.trim().replace(/\s*\(instagram\)\s*$/i, '').trim();
+    const cleaned = raw.trim().replace(/\s*\((instagram|ig)\)\s*$/i, '').trim();
     if (!cleaned) return { ok: true, value: null };
 
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleaned)) {
         if (!isValidHttpUrl(cleaned)) {
             return { ok: false, error: 'Instagram URL must use http or https' };
         }
-        return { ok: true, value: cleaned };
+        return { ok: true, value: new URL(cleaned).toString() };
     }
 
-    if (/^(?:www\.)?(?:instagram\.com|instagr\.am)\/\S+$/i.test(cleaned)) {
+    if (/^(?:www\.)?(?:instagram\.com|instagr\.am)(?:\/.*)?$/i.test(cleaned)) {
         const candidate = `https://${cleaned}`;
         if (!isValidHttpUrl(candidate)) {
             return { ok: false, error: 'Invalid Instagram URL' };
         }
-        return { ok: true, value: candidate };
+        return { ok: true, value: new URL(candidate).toString() };
+    }
+
+    const schemeLess = normalizeSchemeLessUrl(cleaned);
+    if (schemeLess) {
+        return { ok: true, value: schemeLess };
     }
 
     const handle = cleaned.replace(/^@+/, '').replace(/\/+$/, '');
-    if (/^[a-zA-Z0-9._]{1,64}$/.test(handle)) {
+    if (/^[a-zA-Z0-9._]{1,30}$/.test(handle)) {
         return { ok: true, value: `https://instagram.com/${handle}` };
     }
 
@@ -102,24 +116,29 @@ const normalizeDiscordLink = (raw: unknown): NormalizeResult => {
         if (!isValidHttpUrl(cleaned)) {
             return { ok: false, error: 'Discord URL must use http or https' };
         }
-        return { ok: true, value: cleaned };
+        return { ok: true, value: new URL(cleaned).toString() };
     }
 
-    if (/^(?:www\.)?discord(?:app)?\.(?:gg|com)\/\S+$/i.test(cleaned)) {
+    if (/^(?:www\.)?discord(?:app)?\.(?:gg|com)(?:\/.*)?$/i.test(cleaned)) {
         const candidate = `https://${cleaned}`;
         if (!isValidHttpUrl(candidate)) {
             return { ok: false, error: 'Invalid Discord URL' };
         }
-        return { ok: true, value: candidate };
+        return { ok: true, value: new URL(candidate).toString() };
     }
 
-    const inviteMatch = cleaned.match(/^\/?invite\/([a-zA-Z0-9-]{2,32})$/i);
+    const schemeLess = normalizeSchemeLessUrl(cleaned);
+    if (schemeLess) {
+        return { ok: true, value: schemeLess };
+    }
+
+    const inviteMatch = cleaned.replace(/^\/+/, '').match(/^invite\/([a-zA-Z0-9-]{2,32})$/i);
     if (inviteMatch) {
         return { ok: true, value: `https://discord.gg/${inviteMatch[1]}` };
     }
 
-    if (/^[a-zA-Z0-9-]{2,32}$/.test(cleaned)) {
-        return { ok: true, value: `https://discord.gg/${cleaned}` };
+    if (/^[a-zA-Z0-9-]{2,32}$/.test(cleaned.replace(/^\/+/, ''))) {
+        return { ok: true, value: `https://discord.gg/${cleaned.replace(/^\/+/, '')}` };
     }
 
     return { ok: false, error: 'Invalid Discord invite or URL' };
@@ -152,8 +171,9 @@ export const getClubs = async (req: Request, res: Response) => {
             res.setHeader('X-Cache', 'HIT');
             return res.json(cached);
         }
+        const cacheGen = getCacheGeneration();
         const clubs = await prisma.club.findMany({ orderBy: { name: 'asc' } });
-        setCache('clubs', clubs);
+        setCache('clubs', clubs, cacheGen);
         res.setHeader('X-Cache', 'MISS');
         res.json(clubs);
     } catch (error) {
@@ -170,6 +190,7 @@ export const getClubById = async (req: Request, res: Response) => {
             res.setHeader('X-Cache', 'HIT');
             return res.json(cached);
         }
+        const cacheGen = getCacheGeneration();
         const club = await prisma.club.findUnique({
             where: { id },
             include: {
@@ -182,7 +203,7 @@ export const getClubById = async (req: Request, res: Response) => {
             res.status(404).json({ error: 'Club not found' });
             return;
         }
-        setCache(cacheKey, club);
+        setCache(cacheKey, club, cacheGen);
         res.setHeader('X-Cache', 'MISS');
         res.json(club);
     } catch (error) {
@@ -207,24 +228,28 @@ export const createClub = async (req: Request, res: Response) => {
         if (!imageUrlResult.ok) return res.status(400).json({ error: imageUrlResult.error });
 
         const trimmedCategory = category.trim();
+        if (isReservedMarkerCategory(trimmedCategory)) {
+            return res.status(400).json({ error: `"${trimmedCategory}" is a reserved schedule marker tag, not a club category` });
+        }
 
-        // Ensure category exists
-        await prisma.category.upsert({
-            where: { name: trimmedCategory },
-            update: {},
-            create: { name: trimmedCategory }
-        });
+        const club = await prisma.$transaction(async (tx) => {
+            await tx.category.upsert({
+                where: { name: trimmedCategory },
+                update: {},
+                create: { name: trimmedCategory }
+            });
 
-        const club = await prisma.club.create({
-            data: {
-                name: name.trim(),
-                category: trimmedCategory,
-                description: description.trim(),
-                instagram: instagramResult.value,
-                discord: discordResult.value,
-                imageUrl: imageUrlResult.value,
-                isFeatured: Boolean(isFeatured)
-            },
+            return tx.club.create({
+                data: {
+                    name: name.trim(),
+                    category: trimmedCategory,
+                    description: description.trim(),
+                    instagram: instagramResult.value,
+                    discord: discordResult.value,
+                    imageUrl: imageUrlResult.value,
+                    isFeatured: Boolean(isFeatured)
+                },
+            });
         });
         clearCache();
         res.status(201).json(club);
@@ -242,6 +267,7 @@ export const updateClub = async (req: Request, res: Response) => {
         const { name, category, description, instagram, discord, imageUrl, isFeatured } = req.body ?? {};
 
         const updateData: Prisma.ClubUpdateInput = {};
+        let nextCategory: string | null = null;
 
         if (name !== undefined) {
             if (typeof name !== 'string' || !name.trim()) {
@@ -255,11 +281,10 @@ export const updateClub = async (req: Request, res: Response) => {
                 return res.status(400).json({ error: 'Category cannot be empty' });
             }
             const trimmedCategory = category.trim();
-            await prisma.category.upsert({
-                where: { name: trimmedCategory },
-                update: {},
-                create: { name: trimmedCategory }
-            });
+            if (isReservedMarkerCategory(trimmedCategory)) {
+                return res.status(400).json({ error: `"${trimmedCategory}" is a reserved schedule marker tag, not a club category` });
+            }
+            nextCategory = trimmedCategory;
             updateData.category = trimmedCategory;
         }
 
@@ -292,9 +317,18 @@ export const updateClub = async (req: Request, res: Response) => {
             updateData.isFeatured = isFeatured;
         }
 
-        const club = await prisma.club.update({
-            where: { id },
-            data: updateData,
+        const club = await prisma.$transaction(async (tx) => {
+            if (nextCategory) {
+                await tx.category.upsert({
+                    where: { name: nextCategory },
+                    update: {},
+                    create: { name: nextCategory }
+                });
+            }
+            return tx.club.update({
+                where: { id },
+                data: updateData,
+            });
         });
         clearCache();
         res.json(club);
@@ -347,8 +381,9 @@ export const getCategories = async (req: Request, res: Response) => {
             res.setHeader('X-Cache', 'HIT');
             return res.json(cached);
         }
+        const cacheGen = getCacheGeneration();
         const categories = await prisma.category.findMany({ orderBy: { name: 'asc' } });
-        setCache('categories', categories);
+        setCache('categories', categories, cacheGen);
         res.setHeader('X-Cache', 'MISS');
         res.json(categories);
     } catch (error) {
@@ -437,7 +472,8 @@ export const getMetrics = async (req: Request, res: Response) => {
             res.setHeader('X-Cache', 'HIT');
             return res.json(cached);
         }
-        const metrics = await prisma.metrics.findFirst();
+        const cacheGen = getCacheGeneration();
+        const metrics = await prisma.metrics.findFirst({ orderBy: { id: 'asc' } });
         const clubCount = await prisma.club.count();
         const now = new Date();
         const eventCount = await countUpcomingEvents(now);
@@ -446,7 +482,7 @@ export const getMetrics = async (req: Request, res: Response) => {
             clubCount,
             eventCount,
         };
-        setCache('metrics', result);
+        setCache('metrics', result, cacheGen);
         res.setHeader('X-Cache', 'MISS');
         res.json(result);
     } catch (error) {
@@ -456,15 +492,29 @@ export const getMetrics = async (req: Request, res: Response) => {
 
 export const incrementVisits = async (req: Request, res: Response) => {
     try {
-        const metrics = await prisma.metrics.findFirst();
-        if (!metrics) {
-            await prisma.metrics.create({ data: { activeUsers: 1, portalSignups: 0 } });
-        } else {
-            await prisma.metrics.update({
-                where: { id: metrics.id },
-                data: { activeUsers: { increment: 1 } },
-            });
-        }
+        await prisma.$transaction(async (tx) => {
+            const metrics = await tx.metrics.findFirst({ orderBy: { id: 'asc' } });
+            if (metrics) {
+                await tx.metrics.update({
+                    where: { id: metrics.id },
+                    data: { activeUsers: { increment: 1 } },
+                });
+                return;
+            }
+            try {
+                await tx.metrics.upsert({
+                    where: { id: DEFAULT_METRICS_ID },
+                    update: { activeUsers: { increment: 1 } },
+                    create: { id: DEFAULT_METRICS_ID, activeUsers: 1, portalSignups: 0 },
+                });
+            } catch (err: any) {
+                if (err?.code !== 'P2002') throw err;
+                await tx.metrics.update({
+                    where: { id: DEFAULT_METRICS_ID },
+                    data: { activeUsers: { increment: 1 } },
+                });
+            }
+        });
         res.json({ message: 'Visits incremented' });
     } catch (error) {
         res.status(500).json({ error: 'Failed to update metrics' });
@@ -479,13 +529,14 @@ export const getDashboardData = async (req: Request, res: Response) => {
             res.json(cached);
             return;
         }
+        const cacheGen = getCacheGeneration();
 
         const today = new Date();
 
-        const [metrics, clubs, events, categories] = await Promise.all([
+        const [metrics, featuredClubs, fallbackClubs, upcomingCandidates, categories] = await Promise.all([
             // 1. Metrics
             Promise.all([
-                prisma.metrics.findFirst(),
+                prisma.metrics.findFirst({ orderBy: { id: 'asc' } }),
                 prisma.club.count(),
                 countUpcomingEvents(today),
             ]).then(([m, cc, ec]) => ({
@@ -494,18 +545,21 @@ export const getDashboardData = async (req: Request, res: Response) => {
                 eventCount: ec,
             })),
 
-            // 2. Clubs (featured first)
+            // 2. Featured clubs (or first 5 alphabetically if none featured)
             prisma.club.findMany({
-                orderBy: [{ isFeatured: 'desc' }, { name: 'asc' }],
-                take: 3,
+                where: { isFeatured: true },
+                orderBy: { name: 'asc' },
+            }),
+            prisma.club.findMany({
+                orderBy: { name: 'asc' },
+                take: 5,
             }),
 
-            // 3. Upcoming Events
+            // 3. Upcoming Events (deduplicated by recurring series)
             prisma.event.findMany({
                 where: buildUpcomingEventsWhere(today),
                 include: { club: true },
                 orderBy: { date: 'asc' },
-                take: 10,
             }),
 
             // 4. Categories
@@ -514,6 +568,24 @@ export const getDashboardData = async (req: Request, res: Response) => {
             }),
         ]);
 
+        const clubs = featuredClubs.length > 0 ? featuredClubs : fallbackClubs;
+
+        const seenSeries = new Set<string>();
+        const events = [];
+        for (const ev of upcomingCandidates) {
+            if (!isUpcomingEventAt(ev, today)) continue;
+            if (!ev.recurring) {
+                events.push(ev);
+            } else {
+                const key = seriesKey(ev);
+                if (!seenSeries.has(key)) {
+                    seenSeries.add(key);
+                    events.push(ev);
+                }
+            }
+            if (events.length >= 10) break;
+        }
+
         const dashboardData = {
             metrics,
             clubs,
@@ -521,7 +593,7 @@ export const getDashboardData = async (req: Request, res: Response) => {
             categories,
         };
 
-        setCache('dashboard', dashboardData);
+        setCache('dashboard', dashboardData, cacheGen);
         res.setHeader('X-Cache', 'MISS');
         res.json(dashboardData);
     } catch (error) {
@@ -539,7 +611,7 @@ export const fetchFullBootstrapPayload = async (includeArchived = false) => {
         prisma.event.findMany({ where: eventWhere, include: { club: true }, orderBy: { date: 'asc' } }),
         prisma.club.findMany({ orderBy: { name: 'asc' } }),
         prisma.category.findMany({ orderBy: { name: 'asc' } }),
-        prisma.metrics.findFirst(),
+        prisma.metrics.findFirst({ orderBy: { id: 'asc' } }),
         prisma.club.count(),
         includeArchived ? Promise.resolve(0) : prisma.event.count({ where: buildArchivedEventsWhere(archiveCutoff) }),
     ]);
@@ -575,8 +647,9 @@ export const getBootstrapData = async (req: Request, res: Response) => {
             return res.json(cached);
         }
 
+        const cacheGen = getCacheGeneration();
         const bootstrapData = await fetchFullBootstrapPayload(includeArchived);
-        setCache(cacheKey, bootstrapData);
+        setCache(cacheKey, bootstrapData, cacheGen);
         res.setHeader('X-Cache', 'MISS');
         res.json(bootstrapData);
     } catch (error) {

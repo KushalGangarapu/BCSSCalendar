@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Bell, BellOff, Check } from 'lucide-react';
 import { useToast } from '../../hooks/useToast';
-import { useIsMobile } from '../../hooks/useIsMobile';
 import {
     isPushSupported,
     fetchPushConfig,
@@ -17,13 +16,13 @@ import { getFollowedClubIds } from '../../utils/followUtils';
 export const PushReminderButton = () => {
     const apiUrl = import.meta.env.VITE_API_URL;
     const { toast } = useToast();
-    const isMobile = useIsMobile();
 
     const [available, setAvailable] = useState(false);
     const [publicKey, setPublicKey] = useState<string | null>(null);
     const [subscribed, setSubscribed] = useState(false);
     const [busy, setBusy] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [menuOffsetX, setMenuOffsetX] = useState<number>(0);
     const [prefs, setPrefs] = useState(() => getSavedPushPreferences());
     const containerRef = useRef<HTMLDivElement>(null);
 
@@ -52,11 +51,16 @@ export const PushReminderButton = () => {
                 setMenuOpen(false);
             }
         };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setMenuOpen(false);
+        };
         document.addEventListener('mousedown', onOutside);
         document.addEventListener('touchstart', onOutside);
+        document.addEventListener('keydown', onKeyDown);
         return () => {
             document.removeEventListener('mousedown', onOutside);
             document.removeEventListener('touchstart', onOutside);
+            document.removeEventListener('keydown', onKeyDown);
         };
     }, [menuOpen]);
 
@@ -102,6 +106,15 @@ export const PushReminderButton = () => {
         if (subscribed) {
             setBusy(true);
             try {
+                const existing = await getExistingPushSubscription();
+                if (!existing) {
+                    setSubscribed(false);
+                    setMenuOpen(false);
+                    setPrefs(prev);
+                    savePushPreferencesLocally(prev);
+                    toast('Push subscription expired or was disabled in browser settings', 'error');
+                    return;
+                }
                 const ok = await syncPushPreferences(apiUrl, next);
                 if (ok) {
                     toast('Reminder preferences updated');
@@ -116,12 +129,28 @@ export const PushReminderButton = () => {
         }
     };
 
+    const toggleMenu = () => {
+        setMenuOpen(o => {
+            const nextOpen = !o;
+            if (nextOpen && containerRef.current) {
+                const rect = containerRef.current.getBoundingClientRect();
+                const menuWidth = Math.min(250, window.innerWidth - 32);
+                const idealLeft = rect.right - menuWidth;
+                const clampedLeft = Math.max(16, Math.min(idealLeft, window.innerWidth - menuWidth - 16));
+                setMenuOffsetX(clampedLeft - rect.left);
+            }
+            return nextOpen;
+        });
+    };
+
     return (
         <div ref={containerRef} style={{ position: 'relative' }}>
             <button
                 type="button"
                 disabled={busy}
-                onClick={() => (subscribed ? setMenuOpen(o => !o) : handleEnable())}
+                aria-expanded={subscribed ? menuOpen : undefined}
+                aria-haspopup={subscribed ? 'true' : undefined}
+                onClick={() => (subscribed ? toggleMenu() : handleEnable())}
                 className={`pill ${subscribed ? 'pill-red' : 'pill-dark'}`}
                 style={{
                     cursor: busy ? 'wait' : 'pointer',
@@ -142,8 +171,7 @@ export const PushReminderButton = () => {
                     style={{
                         position: 'absolute',
                         top: 'calc(100% + 8px)',
-                        left: isMobile ? 0 : 'auto',
-                        right: isMobile ? 'auto' : 0,
+                        left: `${menuOffsetX}px`,
                         width: '250px',
                         maxWidth: 'calc(100vw - 32px)',
                         background: '#FFFFFF',
@@ -163,6 +191,7 @@ export const PushReminderButton = () => {
                     <button
                         type="button"
                         disabled={busy}
+                        aria-pressed={prefs.notifyClubs}
                         onClick={() => togglePref('notifyClubs')}
                         style={{
                             display: 'flex',
@@ -184,6 +213,7 @@ export const PushReminderButton = () => {
                     <button
                         type="button"
                         disabled={busy}
+                        aria-pressed={prefs.notifyHolidays}
                         onClick={() => togglePref('notifyHolidays')}
                         style={{
                             display: 'flex',

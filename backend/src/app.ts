@@ -33,6 +33,31 @@ export const createApp = () => {
         credentials: true,
     }));
 
+    // Reject cross-site simple-form POST/PUT/DELETE CSRF attempts against cookie auth
+    app.use('/api', (req, res, next) => {
+        if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+            return next();
+        }
+        const secFetchSite = req.headers['sec-fetch-site'];
+        if (secFetchSite === 'cross-site' && !allowedOrigins.includes('*')) {
+            const origin = typeof req.headers.origin === 'string' ? req.headers.origin.replace(/\/$/, '') : '';
+            if (!origin || !allowedOrigins.includes(origin)) {
+                res.status(403).json({ error: 'Cross-site state-changing requests are not allowed' });
+                return;
+            }
+        }
+        const ct = (req.headers['content-type'] || '').toLowerCase();
+        if (
+            ct.startsWith('application/x-www-form-urlencoded') ||
+            ct.startsWith('multipart/form-data') ||
+            ct.startsWith('text/plain')
+        ) {
+            res.status(415).json({ error: 'Unsupported Media Type' });
+            return;
+        }
+        next();
+    });
+
     app.use('/api', apiRoutes);
 
     app.get('/', (_req, res) => {

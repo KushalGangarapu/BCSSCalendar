@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Users, Calendar, ArrowLeft, ExternalLink, MessageSquare, Heart, Sparkles } from 'lucide-react';
 import { format } from 'date-fns';
@@ -31,10 +31,15 @@ export const ClubPage = () => {
     const [loading, setLoading] = useState(!contextClub);
     const [prevId, setPrevId] = useState(params.id);
     const [isFollowed, setIsFollowed] = useState(false);
+    const hadContextClubRef = useRef<{ id: string | undefined; present: boolean }>({
+        id: params.id,
+        present: Boolean(contextClub),
+    });
 
     if (params.id !== prevId) {
         setPrevId(params.id);
         setClub(contextClub || null);
+        setCategoryColor('var(--bcss-red)');
         setLoading(!contextClub);
     }
 
@@ -48,7 +53,11 @@ export const ClubPage = () => {
     }, [params.id]);
 
     useEffect(() => {
+        if (hadContextClubRef.current.id !== params.id) {
+            hadContextClubRef.current = { id: params.id, present: Boolean(contextClub) };
+        }
         if (contextClub) {
+            hadContextClubRef.current = { id: params.id, present: true };
             setClub(prev => ({
                 ...contextClub,
                 events: prev?.id === contextClub.id ? (contextClub.events ?? prev.events) : contextClub.events,
@@ -56,13 +65,15 @@ export const ClubPage = () => {
             setLoading(false);
             if (contextClub.category && appCategories) {
                 const matched = appCategories.find(c => c.name.toLowerCase() === contextClub.category.toLowerCase());
-                if (matched) setCategoryColor(matched.color);
+                setCategoryColor(matched ? matched.color : 'var(--bcss-red)');
+            } else {
+                setCategoryColor('var(--bcss-red)');
             }
-        } else if (hasSynced) {
+        } else if (hasSynced && hadContextClubRef.current.present) {
             setClub(null);
             setLoading(false);
         }
-    }, [contextClub, appCategories, hasSynced]);
+    }, [contextClub, appCategories, hasSynced, params.id]);
 
     const toggleFollow = () => {
         if (!params.id) return;
@@ -102,7 +113,7 @@ export const ClubPage = () => {
                             const categoriesData = await catRes.json();
                             if (active && clubData?.category && Array.isArray(categoriesData)) {
                                 const matched = categoriesData.find((c: CategoryItem) => c.name.toLowerCase() === clubData.category.toLowerCase());
-                                if (matched) setCategoryColor(matched.color);
+                                setCategoryColor(matched ? matched.color : 'var(--bcss-red)');
                             }
                         }
                     }
@@ -293,7 +304,7 @@ export const ClubPage = () => {
                                 const start = new Date(ev.date);
                                 const end = ev.endDate ? new Date(ev.endDate) : null;
                                 if (end) {
-                                    return end >= now;
+                                    return (isAllDayEvent(start, end) ? endOfSchoolDay(end) : end) >= now;
                                 } else if (isAllDayEvent(start, null)) {
                                     // All-day events stay "upcoming" for their entire school-local day
                                     return endOfSchoolDay(start) >= now;

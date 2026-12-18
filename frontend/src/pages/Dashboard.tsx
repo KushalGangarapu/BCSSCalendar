@@ -45,7 +45,7 @@ export const Dashboard = () => {
         const start = new Date(e.date);
         const end = e.endDate ? new Date(e.endDate) : null;
         if (end) {
-            return end >= now;
+            return (isAllDayEvent(start, end) ? endOfSchoolDay(end) : end) >= now;
         } else if (isAllDayEvent(start, null)) {
             // All-day events stay "upcoming" for their entire school-local day
             return endOfSchoolDay(start) >= now;
@@ -138,7 +138,15 @@ export const Dashboard = () => {
                     {/* Right Column: Live Event Spotlight (Only rendered if an event exists) */}
                     {nextLiveEvent && (
                         <div 
+                            role="button"
+                            tabIndex={0}
                             onClick={() => navigate(`/events/${nextLiveEvent.id}`)}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    navigate(`/events/${nextLiveEvent.id}`);
+                                }
+                            }}
                             className="card card-hover"
                             style={{
                                 background: 'var(--bg-secondary)',

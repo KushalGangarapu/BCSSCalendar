@@ -23,11 +23,16 @@ export const MobileFilterDropdown = ({ options, onToggle, label = 'Filters' }: M
                 setOpen(false);
             }
         };
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setOpen(false);
+        };
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('touchstart', handleClickOutside);
+        document.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
+            document.removeEventListener('keydown', handleKeyDown);
         };
     }, []);
 
@@ -36,6 +41,9 @@ export const MobileFilterDropdown = ({ options, onToggle, label = 'Filters' }: M
     return (
         <div ref={containerRef} style={{ position: 'relative' }}>
             <button
+                type="button"
+                aria-expanded={open}
+                aria-haspopup="true"
                 onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
                 className="btn btn-outline"
                 style={{
@@ -74,6 +82,8 @@ export const MobileFilterDropdown = ({ options, onToggle, label = 'Filters' }: M
                     boxShadow: 'var(--shadow-lg)', 
                     minWidth: 'min(240px, calc(100vw - 32px))',
                     maxWidth: 'calc(100vw - 32px)',
+                    maxHeight: 'min(320px, 50dvh)',
+                    overflowY: 'auto',
                     padding: '8px 0',
                     animation: 'fadeUp 0.15s ease both',
                 }}>
@@ -82,6 +92,7 @@ export const MobileFilterDropdown = ({ options, onToggle, label = 'Filters' }: M
                             key={opt.name}
                             role="button"
                             tabIndex={0}
+                            aria-pressed={opt.selected}
                             onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggle(opt.name); }}
                             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(opt.name); } }}
                             style={{

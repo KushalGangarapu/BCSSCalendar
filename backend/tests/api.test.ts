@@ -32,6 +32,8 @@ const mockPrisma = vi.hoisted(() => {
         },
         metrics: {
             findFirst: vi.fn(),
+            update: vi.fn(),
+            upsert: vi.fn(),
         },
         pushSubscription: {
             upsert: vi.fn(),
@@ -319,8 +321,10 @@ describe('BCSS Calendar API', () => {
         const futureOrToday = schoolMidnightToday.getTime() + 24 * 60 * 60 * 1000 > now.getTime()
             ? schoolMidnightToday
             : new Date(schoolMidnightToday.getTime() + 24 * 60 * 60 * 1000);
+        const multiDayStart = new Date(futureOrToday.getTime() - 2 * 24 * 60 * 60 * 1000);
         mockPrisma.event.findMany.mockResolvedValue([
             { id: 'allday-1', title: 'Pro-D Day', date: futureOrToday, endDate: null, recurring: null, seriesId: null, clubId: null, tags: ['No School'], club: null },
+            { id: 'allday-multi', title: 'Spirit Days', date: multiDayStart, endDate: futureOrToday, recurring: null, seriesId: null, clubId: null, tags: ['Observed Day'], club: null },
         ]);
         mockPrisma.club.findMany.mockResolvedValue([]);
         mockPrisma.category.findMany.mockResolvedValue([]);
@@ -330,7 +334,7 @@ describe('BCSS Calendar API', () => {
 
         const bootRes = await request(app).get('/api/bootstrap');
         expect(bootRes.status).toBe(200);
-        expect(bootRes.body.metrics.eventCount).toBe(1);
+        expect(bootRes.body.metrics.eventCount).toBe(2);
 
         // Decoupling a single occurrence of a recurring series clears recurring & seriesId
         mockPrisma.event.findUnique.mockResolvedValue({
@@ -652,6 +656,7 @@ describe('BCSS Calendar API', () => {
 
         // 1. Shortening recurrenceEndDate prunes future occurrences past the cutoff
         mockPrisma.event.findUnique.mockResolvedValueOnce(seriesBase);
+        mockPrisma.event.findFirst.mockResolvedValueOnce(null);
         mockPrisma.event.findMany.mockResolvedValueOnce([seriesBase, occ2, occ3]);
         mockPrisma.event.update.mockResolvedValue({});
         mockPrisma.event.deleteMany.mockResolvedValue({ count: 1 });
@@ -673,6 +678,7 @@ describe('BCSS Calendar API', () => {
 
         // 2. Changing cadence from weekly -> monthly deletes old future occurrences and spawns monthly ones
         mockPrisma.event.findUnique.mockResolvedValueOnce(seriesBase);
+        mockPrisma.event.findFirst.mockResolvedValueOnce(null);
         mockPrisma.event.findMany.mockResolvedValueOnce([seriesBase, occ2, occ3]);
         mockPrisma.event.createMany.mockResolvedValue({ count: 2 });
 
@@ -694,7 +700,27 @@ describe('BCSS Calendar API', () => {
         expect(spawnedMonthly).toHaveLength(2);
         expect(spawnedMonthly.every((e) => e.recurring === 'monthly')).toBe(true);
 
-        // 3. Deleting allFuture deletes series >= event.date
+        // 3. Mid-series allFuture=true split mints a new seriesId when earlier occurrences exist
+        mockPrisma.event.findUnique.mockResolvedValueOnce(occ2);
+        mockPrisma.event.findFirst.mockResolvedValueOnce({ id: 'occ-1' });
+        mockPrisma.event.findMany.mockResolvedValueOnce([occ2, occ3]);
+        mockPrisma.event.update.mockClear();
+
+        const splitRes = await request(app)
+            .put('/api/events/occ-2?allFuture=true')
+            .set('Cookie', authCookie)
+            .send({
+                title: 'Split Series',
+                date: '2026-12-17T22:00:00.000Z',
+                endDate: '2026-12-17T23:00:00.000Z',
+                recurring: 'weekly',
+            });
+        expect(splitRes.status).toBe(200);
+        const updatedSeriesId = mockPrisma.event.update.mock.calls[0]?.[0]?.data?.seriesId;
+        expect(typeof updatedSeriesId).toBe('string');
+        expect(updatedSeriesId).not.toBe('series-edit');
+
+        // 4. Deleting allFuture deletes series >= event.date
         mockPrisma.event.findUnique.mockResolvedValueOnce(seriesBase);
         const delSeriesRes = await request(app)
             .delete('/api/events/occ-1?allFuture=true')
@@ -706,5 +732,127 @@ describe('BCSS Calendar API', () => {
                 date: { gte: seriesBase.date },
             },
         });
+    });
+
+    it('rejects reserved marker categories on clubs, aligns social normalization, and atomically upserts first Metrics row', async () => {
+        const reservedClub = await request(app)
+            .post('/api/clubs')
+            .set('Cookie', authCookie)
+            .send({
+                name: 'Holiday Club',
+                category: 'No School',
+                description: 'Invalid category test',
+            });
+        expect(reservedClub.status).toBe(400);
+
+        const longHandleClub = await request(app)
+            .post('/api/clubs')
+            .set('Cookie', authCookie)
+            .send({
+                name: 'Long Handle Club',
+                category: 'Arts',
+                description: 'Handle length check',
+                instagram: '@' + 'a'.repeat(31),
+            });
+        expect(longHandleClub.status).toBe(400);
+
+        mockPrisma.category.upsert.mockResolvedValue({ name: 'Arts', color: 'var(--bcss-red)' });
+        mockPrisma.club.create.mockImplementation(async ({ data }) => ({ id: 'c-social', ...data }));
+        const schemeLessClub = await request(app)
+            .post('/api/clubs')
+            .set('Cookie', authCookie)
+            .send({
+                name: 'Web Club',
+                category: 'Arts',
+                description: 'Scheme-less URL parity',
+                instagram: 'www.example.com/club',
+            });
+        expect(schemeLessClub.status).toBe(201);
+        expect(schemeLessClub.body.instagram).toBe('https://www.example.com/club');
+
+        mockPrisma.metrics.findFirst.mockResolvedValueOnce(null);
+        mockPrisma.metrics.upsert.mockResolvedValueOnce({ id: 'default-metrics', activeUsers: 1, portalSignups: 0 });
+        const visitRes = await request(app).post('/api/metrics/visit');
+        expect(visitRes.status).toBe(200);
+        expect(mockPrisma.metrics.upsert).toHaveBeenCalledWith({
+            where: { id: 'default-metrics' },
+            update: { activeUsers: { increment: 1 } },
+            create: { id: 'default-metrics', activeUsers: 1, portalSignups: 0 },
+        });
+    });
+
+    it('isolates legacy seriesId:null lookups, rejects @user.name/path URLs, and blocks cross-site form CSRF', async () => {
+        // Legacy recurring event without seriesId uses explicit seriesId: null
+        const legacyEv = {
+            id: 'legacy-1',
+            title: 'Legacy Chess',
+            date: new Date('2026-12-10T22:00:00.000Z'),
+            endDate: null,
+            description: null,
+            clubId: null,
+            recurring: 'weekly',
+            seriesId: null,
+            tags: [],
+        };
+        mockPrisma.event.findUnique.mockResolvedValueOnce(legacyEv);
+        mockPrisma.event.findFirst.mockResolvedValueOnce(null);
+        await request(app).get('/api/events/legacy-1');
+        expect(mockPrisma.event.findFirst).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    title: 'Legacy Chess',
+                    seriesId: null,
+                }),
+            })
+        );
+
+        // @user.name/path must not slip past URL validation as userinfo
+        const badInstaPath = await request(app)
+            .post('/api/clubs')
+            .set('Cookie', authCookie)
+            .send({
+                name: 'Userinfo Test',
+                category: 'Arts',
+                description: 'Bad link',
+                instagram: '@user.name/foo',
+            });
+        expect(badInstaPath.status).toBe(400);
+
+        // Cross-site HTML form POST to logout / push test is rejected
+        const csrfFormRes = await request(app)
+            .post('/api/auth/logout')
+            .set('Origin', 'https://evil.example')
+            .set('Sec-Fetch-Site', 'cross-site')
+            .send('foo=bar');
+        expect([403, 415]).toContain(csrfFormRes.status);
+
+        const csrfPlainRes = await request(app)
+            .post('/api/push/test')
+            .set('Cookie', authCookie)
+            .set('Content-Type', 'text/plain')
+            .send('test');
+        expect(csrfPlainRes.status).toBe(415);
+    });
+
+    it('filters paginated GET /api/events?range=upcoming consistently with isUpcomingEventAt', async () => {
+        const now = new Date();
+        const schoolMidnightToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 7, 0, 0));
+        const yesterdayEvening = new Date(schoolMidnightToday.getTime() - 7 * 60 * 60 * 1000);
+        const tomorrowNoon = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+        mockPrisma.event.findMany.mockResolvedValueOnce([
+            // Started yesterday 5 PM school time, ended today 00:00 school time -> NOT upcoming once past 00:00
+            { id: 'timed-ended', title: 'Overnight Ended', date: yesterdayEvening, endDate: schoolMidnightToday, tags: [], club: null },
+            { id: 'future-ev', title: 'Future Event', date: tomorrowNoon, endDate: null, tags: [], club: null },
+        ]);
+
+        // Only run when current time is past schoolMidnightToday; otherwise verify future-ev is included
+        const isPastMidnight = now.getTime() > schoolMidnightToday.getTime();
+        const res = await request(app).get('/api/events?range=upcoming&page=1&limit=10');
+        expect(res.status).toBe(200);
+        expect(res.body.events.map((e: { id: string }) => e.id)).toEqual(
+            isPastMidnight ? ['future-ev'] : ['timed-ended', 'future-ev']
+        );
+        expect(res.body.total).toBe(isPastMidnight ? 1 : 2);
     });
 });

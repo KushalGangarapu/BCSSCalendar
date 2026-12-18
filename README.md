@@ -7,10 +7,10 @@
 ---
 
 ## Project Impact (At a Glance)
-* **Audience & Reach:** Built for **students, parents, and faculty** at Burnaby Central Secondary — linked on the school's student bulletin with **1,700+ unique visitors**.
+* **Audience & Reach:** Built for **students, parents, and faculty** at Burnaby Central Secondary — linked on the school's student bulletin with **1,900+ unique visitors**.
 * **Performance:** Fast initial loads and route transitions using lazy-loaded page chunks (`React.lazy()`), consolidated bootstrap/batch APIs, a single real-time Server-Sent Events (SSE) stream, backend Gzip compression, and PWA Stale-While-Revalidate caching.
 
-Welcome to the **Wildcat Calendar** project! This is a production-ready, full-stack web application built to serve as a centralized hub for students, parents, teachers, and administrators at Burnaby Central Secondary School (BCSS). Featured on the student bulletin and trusted by 1,700+ unique visitors, it streamlines club discovery, simplifies event scheduling, and strengthens school community engagement.
+Welcome to the **Wildcat Calendar** project! This is a production-ready, full-stack web application built to serve as a centralized hub for students, parents, teachers, and administrators at Burnaby Central Secondary School (BCSS). Featured on the student bulletin and trusted by 1,900+ unique visitors, it streamlines club discovery, simplifies event scheduling, and strengthens school community engagement.
 
 The system is designed from the ground up to solve a real-world problem: replacing fragmented social media announcements and physical bulletin boards with an integrated, timezone-safe, and offline-capable interactive calendar and content management platform for families and students.
 

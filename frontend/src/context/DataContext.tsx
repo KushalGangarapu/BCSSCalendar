@@ -52,6 +52,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const inFlightSyncRef = useRef<{ [key: string]: Promise<void> | undefined }>({});
     const pendingSyncRef = useRef<{ [key: string]: boolean }>({});
+    const syncSeqRef = useRef(0);
+    const resourceUpdatedSeqRef = useRef<{ events: number; clubs: number; categories: number; metrics: number }>({
+        events: 0,
+        clubs: 0,
+        categories: 0,
+        metrics: 0,
+    });
+    const loadingArchivedRef = useRef(false);
     const archivedEventsRef = useRef<EventItem[]>([]);
     const archivedLoadedRef = useRef(false);
     const channelRef = useRef<BroadcastChannel | null>(null);
@@ -85,13 +93,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const runSync = async () => {
             do {
                 pendingSyncRef.current[resource] = false;
+                const startSeq = ++syncSeqRef.current;
                 try {
                     if (resource === 'all') {
                         const includeAll = archivedLoadedRef.current;
                         const res = await fetch(`${apiUrl}/api/bootstrap${includeAll ? '?includeArchived=true' : ''}`);
                         if (res.ok) {
                             const data = await res.json();
-                            if (data.events) {
+                            if (data.events && startSeq >= resourceUpdatedSeqRef.current.events) {
+                                resourceUpdatedSeqRef.current.events = startSeq;
                                 const nextEvents = includeAll ? data.events : mergeWithArchived(data.events);
                                 if (includeAll) {
                                     archivedEventsRef.current = [];
@@ -99,15 +109,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                                 setEvents(nextEvents);
                                 safeJsonSave(STORAGE_KEYS.EVENTS, nextEvents);
                             }
-                            if (data.clubs) {
+                            if (data.clubs && startSeq >= resourceUpdatedSeqRef.current.clubs) {
+                                resourceUpdatedSeqRef.current.clubs = startSeq;
                                 setClubs(data.clubs);
                                 safeJsonSave(STORAGE_KEYS.CLUBS, data.clubs);
                             }
-                            if (data.categories) {
+                            if (data.categories && startSeq >= resourceUpdatedSeqRef.current.categories) {
+                                resourceUpdatedSeqRef.current.categories = startSeq;
                                 setCategories(data.categories);
                                 safeJsonSave(STORAGE_KEYS.CATEGORIES, data.categories);
                             }
-                            if (data.metrics) {
+                            if (data.metrics && startSeq >= resourceUpdatedSeqRef.current.metrics) {
+                                resourceUpdatedSeqRef.current.metrics = startSeq;
                                 setMetrics(data.metrics);
                                 safeJsonSave(STORAGE_KEYS.METRICS, data.metrics);
                             }
@@ -121,33 +134,45 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         const res = await fetch(`${apiUrl}/api/events?range=${includeAll ? 'all' : 'active'}`);
                         if (res.ok) {
                             const freshEvents = await res.json();
-                            const nextEvents = includeAll ? freshEvents : mergeWithArchived(freshEvents);
-                            if (includeAll) {
-                                archivedEventsRef.current = [];
+                            if (startSeq >= resourceUpdatedSeqRef.current.events) {
+                                resourceUpdatedSeqRef.current.events = startSeq;
+                                const nextEvents = includeAll ? freshEvents : mergeWithArchived(freshEvents);
+                                if (includeAll) {
+                                    archivedEventsRef.current = [];
+                                }
+                                setEvents(nextEvents);
+                                safeJsonSave(STORAGE_KEYS.EVENTS, nextEvents);
                             }
-                            setEvents(nextEvents);
-                            safeJsonSave(STORAGE_KEYS.EVENTS, nextEvents);
                         }
                     } else if (resource === 'clubs') {
                         const res = await fetch(`${apiUrl}/api/clubs`);
                         if (res.ok) {
                             const freshClubs = await res.json();
-                            setClubs(freshClubs);
-                            safeJsonSave(STORAGE_KEYS.CLUBS, freshClubs);
+                            if (startSeq >= resourceUpdatedSeqRef.current.clubs) {
+                                resourceUpdatedSeqRef.current.clubs = startSeq;
+                                setClubs(freshClubs);
+                                safeJsonSave(STORAGE_KEYS.CLUBS, freshClubs);
+                            }
                         }
                     } else if (resource === 'categories') {
                         const res = await fetch(`${apiUrl}/api/categories`);
                         if (res.ok) {
                             const freshCategories = await res.json();
-                            setCategories(freshCategories);
-                            safeJsonSave(STORAGE_KEYS.CATEGORIES, freshCategories);
+                            if (startSeq >= resourceUpdatedSeqRef.current.categories) {
+                                resourceUpdatedSeqRef.current.categories = startSeq;
+                                setCategories(freshCategories);
+                                safeJsonSave(STORAGE_KEYS.CATEGORIES, freshCategories);
+                            }
                         }
                     } else if (resource === 'metrics') {
                         const res = await fetch(`${apiUrl}/api/metrics`);
                         if (res.ok) {
                             const freshMetrics = await res.json();
-                            setMetrics(freshMetrics);
-                            safeJsonSave(STORAGE_KEYS.METRICS, freshMetrics);
+                            if (startSeq >= resourceUpdatedSeqRef.current.metrics) {
+                                resourceUpdatedSeqRef.current.metrics = startSeq;
+                                setMetrics(freshMetrics);
+                                safeJsonSave(STORAGE_KEYS.METRICS, freshMetrics);
+                            }
                         }
                     }
                 } catch (err) {
@@ -166,7 +191,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }, [apiUrl, mergeWithArchived]);
 
     const loadArchivedEvents = useCallback(async () => {
-        if (!apiUrl || archivedLoaded || loadingArchived) return;
+        if (!apiUrl || archivedLoaded || loadingArchivedRef.current) return;
+        loadingArchivedRef.current = true;
         setLoadingArchived(true);
         try {
             const res = await fetch(`${apiUrl}/api/events?range=archived`);
@@ -191,9 +217,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch (err) {
             console.warn('Error loading archived events:', err);
         } finally {
+            loadingArchivedRef.current = false;
             setLoadingArchived(false);
         }
-    }, [apiUrl, archivedLoaded, loadingArchived]);
+    }, [apiUrl, archivedLoaded]);
 
     const refreshData = useCallback(async (resource?: string) => {
         await syncResource(resource || 'all');
@@ -208,7 +235,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             safeJsonSave(STORAGE_KEYS.EVENTS, updated);
             return updated;
         });
-        channelRef.current?.postMessage({ type: 'MUTATION', resource: 'events' });
     }, []);
 
     const updateOptimisticEvent = useCallback((updatedEvent: EventItem) => {
@@ -220,7 +246,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             safeJsonSave(STORAGE_KEYS.EVENTS, updated);
             return updated;
         });
-        channelRef.current?.postMessage({ type: 'MUTATION', resource: 'events' });
     }, []);
 
     const deleteOptimisticEvent = useCallback((id: string) => {
@@ -230,7 +255,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             safeJsonSave(STORAGE_KEYS.EVENTS, updated);
             return updated;
         });
-        channelRef.current?.postMessage({ type: 'MUTATION', resource: 'events' });
     }, []);
 
     const addOptimisticClub = useCallback((newClub: ClubItem) => {
@@ -239,7 +263,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             safeJsonSave(STORAGE_KEYS.CLUBS, updated);
             return updated;
         });
-        channelRef.current?.postMessage({ type: 'MUTATION', resource: 'clubs' });
     }, []);
 
     const updateOptimisticClub = useCallback((updatedClub: ClubItem) => {
@@ -248,7 +271,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             safeJsonSave(STORAGE_KEYS.CLUBS, updated);
             return updated;
         });
-        channelRef.current?.postMessage({ type: 'MUTATION', resource: 'clubs' });
     }, []);
 
     const deleteOptimisticClub = useCallback((id: string) => {
@@ -257,7 +279,6 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             safeJsonSave(STORAGE_KEYS.CLUBS, updated);
             return updated;
         });
-        channelRef.current?.postMessage({ type: 'MUTATION', resource: 'clubs' });
     }, []);
 
     useEffect(() => {
@@ -290,6 +311,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         let disposed = false;
         let sseConnected = false;
+        let hasOpenedSse = false;
         let reconnectAttempt = 0;
         let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -305,8 +327,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 const sse = new EventSource(`${apiUrl}/api/sync/stream`);
 
                 sse.onopen = () => {
+                    const isReconnect = hasOpenedSse || reconnectAttempt > 0;
+                    hasOpenedSse = true;
                     sseConnected = true;
                     reconnectAttempt = 0;
+                    if (isReconnect) {
+                        void syncResource('all');
+                    }
                 };
 
                 sse.onmessage = (event) => {
@@ -315,8 +342,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         if (payload?.type === 'MUTATION') {
                             if (payload.data) {
                                 if (payload.data.events) {
-                                    setEvents(payload.data.events);
-                                    safeJsonSave(STORAGE_KEYS.EVENTS, payload.data.events);
+                                    const nextEvents = archivedLoadedRef.current
+                                        ? payload.data.events
+                                        : mergeWithArchived(payload.data.events);
+                                    setEvents(nextEvents);
+                                    safeJsonSave(STORAGE_KEYS.EVENTS, nextEvents);
                                 }
                                 if (payload.data.clubs) {
                                     setClubs(payload.data.clubs);
@@ -360,9 +390,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setupSSE();
 
-        // 4. Window focus / visibility change revalidation
+        // 4. Window focus / visibility change revalidation (coalesce back-to-back focus + visibilitychange)
+        let lastFocusSyncAt = Date.now();
         const handleFocus = () => {
             if (document.visibilityState === 'visible') {
+                const now = Date.now();
+                if (now - lastFocusSyncAt < 2000) return;
+                lastFocusSyncAt = now;
                 syncResource('all');
             }
         };
@@ -387,7 +421,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             document.removeEventListener('visibilitychange', handleFocus);
             clearInterval(intervalId);
         };
-    }, [apiUrl, syncResource]);
+    }, [apiUrl, mergeWithArchived, syncResource]);
 
     return (
         <DataContext.Provider value={{
