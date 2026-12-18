@@ -38,7 +38,7 @@ export const DayView = ({
                 </div>
             </div>
 
-            <div style={{ padding: '24px', minHeight: '360px', display: 'flex', flexDirection: 'column', gap: '14px', background: '#FFFFFF' }}>
+            <div style={{ padding: 'clamp(14px, 4vw, 24px)', minHeight: '360px', display: 'flex', flexDirection: 'column', gap: '14px', background: '#FFFFFF' }}>
                 {dateMatch.length === 0 ? (
                     <div style={{ textAlign: 'center', color: 'var(--text-muted)', marginTop: '50px', fontSize: '1rem', fontWeight: 600 }}>
                         No Burnaby Central events scheduled for this day
@@ -78,20 +78,20 @@ export const DayView = ({
                                 onMouseLeave={() => setHovered(null)}
                                 className="card-hover"
                             >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                                    <div>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', minWidth: 0 }}>
+                                    <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                                            <span style={{ fontSize: '1.18rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: 'var(--text-main)' }}>
+                                            <span style={{ fontSize: '1.18rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: 'var(--text-main)', wordBreak: 'break-word' }}>
                                                 {ev.title}
                                             </span>
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.86rem', color: 'var(--text-secondary)' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                                <Clock size={14} style={{ color: 'var(--bcss-red)' }} />
-                                                {formatEventTime(ev.date, ev.endDate, ev.tags)}
+                                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 10px', fontSize: '0.86rem', color: 'var(--text-secondary)', minWidth: 0 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+                                                <Clock size={14} style={{ color: 'var(--bcss-red)', flexShrink: 0 }} />
+                                                <span style={{ wordBreak: 'break-word' }}>{formatEventTime(ev.date, ev.endDate, ev.tags)}</span>
                                             </div>
-                                            <span>&bull;</span>
-                                            <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{ev.club?.name || 'Burnaby Central'}</span>
+                                            <span aria-hidden="true">&bull;</span>
+                                            <span style={{ fontWeight: 700, color: 'var(--text-main)', wordBreak: 'break-word' }}>{ev.club?.name || 'Burnaby Central'}</span>
                                         </div>
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

@@ -24,7 +24,7 @@ export const Navbar = () => {
             boxSizing: 'border-box',
             overflow: 'hidden'
         }}>
-            <div style={{
+            <div className="navbar-inner" style={{
                 maxWidth: '1360px',
                 margin: '0 auto',
                 paddingTop: isMobile ? '10px' : '14px',
@@ -85,10 +85,10 @@ export const Navbar = () => {
                             alignItems: 'center',
                             gap: '5px'
                         }}>
-                            BCSS {!isMobile && <span style={{ color: '#FFFFFF', fontSize: '0.72rem', padding: '2px 6px', background: 'var(--bcss-red)', borderRadius: 'var(--radius-pill)', fontWeight: 800 }}>WILDCATS</span>}
+                            BCSS {!isMobile && <span className="navbar-badge" style={{ color: '#FFFFFF', fontSize: '0.72rem', padding: '2px 6px', background: 'var(--bcss-red)', borderRadius: 'var(--radius-pill)', fontWeight: 800 }}>WILDCATS</span>}
                         </div>
                         {!isMobile && (
-                            <div style={{ 
+                            <div className="navbar-subtitle" style={{ 
                                 fontSize: '0.62rem', 
                                 color: 'var(--text-secondary)', 
                                 letterSpacing: '0.1em', 

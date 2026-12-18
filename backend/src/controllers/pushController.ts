@@ -4,15 +4,64 @@ import { getVapidConfig, sendPushNotificationsToTargets } from '../utils/pushSer
 
 const MAX_FOLLOWED_CLUBS = 200;
 
+const isPrivateIpv4 = (a: number, b: number): boolean => {
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+};
+
+const isPrivateOrLocalHost = (hostname: string): boolean => {
+    const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+        h === 'localhost' ||
+        h.endsWith('.localhost') ||
+        h.endsWith('.local') ||
+        h.endsWith('.internal') ||
+        h === '::1' ||
+        h === '::' ||
+        h === '0.0.0.0' ||
+        /^fe[89ab][0-9a-f]:/i.test(h) ||
+        /^f[cd][0-9a-f]{2}:/i.test(h)
+    ) {
+        return true;
+    }
+    const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+        return isPrivateIpv4(Number(ipv4[1]), Number(ipv4[2]));
+    }
+    // Node's URL parser normalizes ::ffff:127.0.0.1 to ::ffff:7f00:1 (hex form)
+    const mappedHex = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+    if (mappedHex && mappedHex[1]) {
+        const hi = parseInt(mappedHex[1], 16);
+        const a = (hi >> 8) & 0xff;
+        const b = hi & 0xff;
+        return isPrivateIpv4(a, b);
+    }
+    const mappedDotted = h.match(/^::ffff:(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/i);
+    if (mappedDotted) {
+        return isPrivateIpv4(Number(mappedDotted[1]), Number(mappedDotted[2]));
+    }
+    return false;
+};
+
 const isValidPushEndpoint = (value: unknown): value is string => {
     if (typeof value !== 'string' || value.length > 2048) return false;
     try {
         const parsed = new URL(value);
-        if (parsed.protocol === 'https:') return true;
-        if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
-            return true;
+        if (parsed.username || parsed.password) return false;
+        const isProd = process.env.NODE_ENV === 'production';
+
+        if (parsed.protocol === 'http:') {
+            return !isProd && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1');
         }
-        return false;
+        if (parsed.protocol !== 'https:') return false;
+        if (parsed.port && parsed.port !== '443') return false;
+        if (!parsed.hostname.includes('.')) return false;
+        if (isPrivateOrLocalHost(parsed.hostname)) return false;
+        return true;
     } catch {
         return false;
     }

@@ -654,11 +654,12 @@ export const AdminDashboard = () => {
     };
 
     const tabStyle = (active: boolean): React.CSSProperties => ({
-        padding: '12px 26px', borderRadius: 'var(--radius-pill)', fontWeight: 800,
-        fontFamily: 'var(--font-display)', fontSize: '0.88rem', cursor: 'pointer', border: 'none',
+        padding: isMobile ? '10px 14px' : '12px 26px', borderRadius: 'var(--radius-pill)', fontWeight: 800,
+        fontFamily: 'var(--font-display)', fontSize: isMobile ? '0.82rem' : '0.88rem', cursor: 'pointer', border: 'none',
         transition: 'all 0.25s ease',
         background: active ? 'var(--bcss-red)' : 'transparent',
         color: active ? '#FFF' : 'var(--text-secondary)',
+        whiteSpace: 'nowrap',
     });
 
     const normalizedInstaPreview = clubInsta.trim() ? normalizeSocialUrl(clubInsta, 'instagram') : null;
@@ -683,7 +684,7 @@ export const AdminDashboard = () => {
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '28px', flexWrap: 'wrap', gap: '16px' }}>
                 <div>
-                    <h1 style={{ fontSize: '2.5rem', fontFamily: 'var(--font-display)', fontWeight: 900, letterSpacing: '-0.03em', color: 'var(--text-main)' }}>
+                    <h1 style={{ fontSize: 'clamp(1.75rem, 3.5vw, 2.5rem)', fontFamily: 'var(--font-display)', fontWeight: 900, letterSpacing: '-0.03em', color: 'var(--text-main)' }}>
                         Admin Control Dashboard
                     </h1>
                     <p style={{ color: 'var(--text-secondary)', fontSize: '1rem', marginTop: '4px' }}>
@@ -713,7 +714,7 @@ export const AdminDashboard = () => {
             )}
 
             {/* Tabs */}
-            <div style={{ display: 'flex', gap: '6px', marginBottom: '28px', background: '#FFFFFF', border: '1px solid var(--border)', borderRadius: 'var(--radius-pill)', padding: '6px', width: 'fit-content' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '28px', background: '#FFFFFF', border: '1px solid var(--border)', borderRadius: 'var(--radius-pill)', padding: '6px', width: 'fit-content', maxWidth: '100%' }}>
                 <button onClick={() => setTab('events')} style={tabStyle(tab === 'events')}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}><CalIcon size={16} /> Manage Events</span>
                 </button>
@@ -724,7 +725,7 @@ export const AdminDashboard = () => {
 
             {/* Event Tab */}
             {tab === 'events' && (
-                <div ref={eventFormRef} className="card" style={{ padding: '36px', animation: 'fadeUp 0.3s ease both', background: '#FFFFFF' }}>
+                <div ref={eventFormRef} className="card" style={{ padding: isMobile ? '20px 16px' : '36px', animation: 'fadeUp 0.3s ease both', background: '#FFFFFF' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '28px', paddingBottom: '18px', borderBottom: '1px solid var(--border)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                             {editingEvent ? <Edit3 size={24} style={{ color: 'var(--bcss-red)' }} /> : <PlusCircle size={24} style={{ color: 'var(--bcss-red)' }} />}
@@ -770,8 +771,8 @@ export const AdminDashboard = () => {
                         </div>
 
                         {scheduleMode === 'timed' ? (
-                            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '20px' }}>
-                                <div>
+                            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: '20px' }}>
+                                <div style={{ minWidth: 0 }}>
                                     <label className="label">Start Time *</label>
                                     <TimeInput
                                         key={`start-${formSessionKey}`}
@@ -781,11 +782,11 @@ export const AdminDashboard = () => {
                                         ariaLabel="Start Time"
                                     />
                                 </div>
-                                <div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
+                                <div style={{ minWidth: 0 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px', gap: '8px' }}>
                                         <label className="label" style={{ marginBottom: 0 }}>End Time (Optional)</label>
                                         {isValidHHmm(time) && (
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                                                 {DURATION_OPTIONS.map(opt => {
                                                     const target = addMinutesToTime(time, opt.minutes);
                                                     if (!target) return null;
@@ -1079,9 +1080,10 @@ export const AdminDashboard = () => {
                                                 style={{
                                                     padding: '16px 20px',
                                                     display: 'flex',
+                                                    flexWrap: 'wrap',
                                                     justifyContent: 'space-between',
                                                     alignItems: 'center',
-                                                    gap: '16px',
+                                                    gap: '12px',
                                                     borderLeft: `4px solid ${categoryColor}`,
                                                     background: '#FFFFFF',
                                                     opacity: isPast ? 0.88 : 1,
@@ -1089,7 +1091,7 @@ export const AdminDashboard = () => {
                                             >
                                                 <div style={{ flex: 1, minWidth: 0 }}>
                                                     <div style={{ fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', color: 'var(--text-main)' }}>
-                                                        <span style={{ wordBreak: 'break-word' }}>{event.title}</span>
+                                                        <span style={{ overflowWrap: 'anywhere' }}>{event.title}</span>
                                                         {isPast && (
                                                             <span style={{
                                                                 fontSize: '0.68rem',
@@ -1113,7 +1115,8 @@ export const AdminDashboard = () => {
                                                                             background: tagColor,
                                                                             color: '#FFFFFF',
                                                                             borderRadius: 'var(--radius-pill)',
-                                                                            whiteSpace: 'nowrap',
+                                                                            maxWidth: '100%',
+                                                                            overflowWrap: 'anywhere',
                                                                             fontWeight: 800,
                                                                             fontFamily: 'var(--font-display)',
                                                                             textTransform: 'uppercase'
@@ -1171,9 +1174,9 @@ export const AdminDashboard = () => {
 
             {/* Clubs & Categories Tab */}
             {tab === 'clubs' && (
-                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '28px', animation: 'fadeUp 0.3s ease both' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: '28px', animation: 'fadeUp 0.3s ease both' }}>
                     {/* Club Creation / Edit Form */}
-                    <div className="card" style={{ padding: '32px', background: '#FFFFFF' }}>
+                    <div className="card" style={{ padding: isMobile ? '20px 16px' : '32px', background: '#FFFFFF', minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px', paddingBottom: '16px', borderBottom: '1px solid var(--border)' }}>
                             {editingClub ? <Edit3 size={22} style={{ color: 'var(--bcss-red)' }} /> : <PlusCircle size={22} style={{ color: 'var(--bcss-red)' }} />}
                             <h2 style={{ fontSize: '1.25rem', fontFamily: 'var(--font-display)', fontWeight: 800, margin: 0, color: 'var(--text-main)' }}>
@@ -1252,11 +1255,11 @@ export const AdminDashboard = () => {
                             <div>
                                 <label className="label">Club Banner / Image</label>
                                 {clubImageUrl ? (
-                                    <div style={{ position: 'relative', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginTop: '8px', border: '1px solid var(--border)', background: '#0F172A', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '140px', maxHeight: '240px' }}>
-                                        <img src={clubImageUrl} alt="Club Banner Preview" style={{ width: '100%', height: 'auto', maxHeight: '240px', objectFit: 'contain', display: 'block' }} />
-                                        <button type="button" onClick={() => setClubImageUrl('')} style={{
+                                    <div style={{ position: 'relative', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginTop: '8px', border: '1px solid var(--border)', background: 'var(--bg-secondary)', width: '100%', maxWidth: '360px', aspectRatio: '3 / 2' }}>
+                                        <img src={clubImageUrl} alt="Club Banner Preview" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center', display: 'block' }} />
+                                        <button type="button" aria-label="Remove club image" onClick={() => setClubImageUrl('')} style={{
                                             position: 'absolute', top: '10px', right: '10px',
-                                            background: 'rgba(15,23,42,0.85)', border: '1px solid var(--border)', borderRadius: '50%',
+                                            background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: '50%',
                                             width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center',
                                             cursor: 'pointer', color: '#fff',
                                         }}>
@@ -1280,7 +1283,7 @@ export const AdminDashboard = () => {
                                             <>
                                                 <ImagePlus size={28} style={{ color: 'var(--bcss-red)', marginBottom: '10px' }} />
                                                 <span style={{ fontSize: '0.88rem', color: 'var(--text-main)', fontWeight: 700 }}>Upload Banner Image</span>
-                                                <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '4px' }}>PNG, JPG or WEBP (21:9 ratio)</span>
+                                                <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: '4px' }}>PNG, JPG or WEBP (3:2 banner)</span>
                                             </>
                                         )}
                                         <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) handleFileSelect(f); }} />
@@ -1324,7 +1327,7 @@ export const AdminDashboard = () => {
                     )}
 
                     {/* Content Lists */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '32px', minWidth: 0 }}>
                         {/* Club List */}
                         {(() => {
                             const categoryFilteredClubs = clubs.filter(club => {
@@ -1354,7 +1357,7 @@ export const AdminDashboard = () => {
                                             ⭐ {clubs.filter(c => c.isFeatured).length} Featured
                                         </span>
                                     </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 180px', gap: '10px', marginBottom: '14px' }}>
+                                    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) 180px', gap: '10px', marginBottom: '14px' }}>
                                         <div style={{ position: 'relative' }}>
                                             <Search size={15} style={{ position: 'absolute', left: '13px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
                                             <input
@@ -1391,10 +1394,10 @@ export const AdminDashboard = () => {
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '380px', overflowY: 'auto', paddingRight: '4px' }}>
                                         {filteredClubs.map(club => (
                                             <div key={club.id} className="card card-hover" style={{
-                                                padding: '16px 20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', background: '#FFFFFF',
+                                                padding: '16px 20px', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px', background: '#FFFFFF',
                                             }}>
                                                 <div style={{ flex: 1, minWidth: 0 }}>
-                                                    <div style={{ fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)', wordBreak: 'break-word', color: 'var(--text-main)' }}>{club.name}</div>
+                                                    <div style={{ fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)', overflowWrap: 'anywhere', color: 'var(--text-main)' }}>{club.name}</div>
                                                     <span style={{
                                                         marginTop: '6px',
                                                         fontSize: '0.68rem',
@@ -1478,7 +1481,7 @@ export const AdminDashboard = () => {
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
                                 {categories.map(cat => (
                                     <div key={cat.name} className="card" style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 14px', background: '#FFFFFF' }}>
-                                        <div style={{ position: 'relative', width: '22px', height: '22px', borderRadius: '50%', overflow: 'hidden', border: '1px solid var(--border)' }}>
+                                        <div style={{ position: 'relative', width: '22px', height: '22px', borderRadius: '50%', overflow: 'hidden', border: '1px solid var(--border)', flexShrink: 0 }}>
                                             <CategoryColorInput
                                                 name={cat.name}
                                                 color={cat.color}

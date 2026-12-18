@@ -855,4 +855,49 @@ describe('BCSS Calendar API', () => {
         );
         expect(res.body.total).toBe(isPastMidnight ? 1 : 2);
     });
+
+    it('sets security headers, disables x-powered-by, blocks SSRF push endpoints, and enforces JSON body limit', async () => {
+        const res = await request(app).get('/api/push/vapid-public-key');
+        expect(res.status).toBe(200);
+        expect(res.headers['x-powered-by']).toBeUndefined();
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+        expect(res.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+        expect(res.headers['x-frame-options']).toBe('DENY');
+
+        // Reject private IPs, credentials, non-443 ports, and http://localhost in production
+        for (const badEndpoint of [
+            'https://127.0.0.1/push',
+            'https://169.254.169.254/latest/meta-data/',
+            'https://10.0.0.5/push',
+            'https://192.168.1.1/push',
+            'https://user:pass@fcm.googleapis.com/push',
+            'https://fcm.googleapis.com:8443/push',
+            'https://internal.local/push',
+            'https://[::1]/push',
+            'https://[::ffff:127.0.0.1]/push',
+            'https://[::ffff:169.254.169.254]/push',
+        ]) {
+            const badRes = await request(app)
+                .post('/api/push/subscribe')
+                .send({ endpoint: badEndpoint, keys: { p256dh: 'k', auth: 'a' } });
+            expect(badRes.status).toBe(400);
+        }
+
+        const prevEnv = process.env.NODE_ENV;
+        process.env.NODE_ENV = 'production';
+        try {
+            const prodHttpLocal = await request(app)
+                .post('/api/push/subscribe')
+                .send({ endpoint: 'http://localhost:8080/push', keys: { p256dh: 'k', auth: 'a' } });
+            expect(prodHttpLocal.status).toBe(400);
+        } finally {
+            process.env.NODE_ENV = prevEnv;
+        }
+
+        // Oversized JSON payload (>100kb) is rejected
+        const bigRes = await request(app)
+            .post('/api/push/unsubscribe')
+            .send({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', pad: 'x'.repeat(120 * 1024) });
+        expect(bigRes.status).toBe(413);
+    });
 });

@@ -162,127 +162,142 @@ export const ClubPage = () => {
             </Helmet>
 
             <div style={{ maxWidth: '920px', margin: '0 auto', width: '100%' }}>
-                <button onClick={() => navigate('/clubs')} className="btn btn-ghost" style={{ marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: 0 }}>
+                <button onClick={() => navigate('/clubs')} className="btn btn-ghost" style={{ marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', marginLeft: '-8px' }}>
                     <ArrowLeft size={18} /> Back to Directory
                 </button>
 
-                {/* Cover Media Banner */}
-                <div style={{
-                    borderRadius: 'var(--radius-xl)', 
-                    overflow: 'hidden', 
-                    marginBottom: '28px',
-                    width: '100%',
-                    aspectRatio: '21 / 9',
-                    border: '1px solid var(--border)',
-                    boxShadow: 'var(--shadow-sm)',
-                    position: 'relative',
-                    background: 'var(--bg-secondary)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    textAlign: 'center',
-                }}>
-                    {club.imageUrl ? (
-                        <img 
-                            src={club.imageUrl} 
-                            alt={club.name} 
-                            loading="lazy" 
-                            decoding="async" 
-                            style={{
-                                width: '100%', 
-                                height: '100%',
-                                objectFit: 'cover',
-                                objectPosition: 'center',
-                                display: 'block'
-                            }} 
-                        />
-                    ) : (
-                        <span style={{
-                            fontSize: isMobile ? '1.8rem' : '2.4rem',
-                            fontWeight: 900,
-                            fontFamily: 'var(--font-display)',
-                            color: '#334155',
-                            textAlign: 'center',
-                            lineHeight: 1.2,
-                            letterSpacing: '-0.02em',
-                            maxWidth: '90%',
-                            padding: '36px 24px',
-                        }}>
-                            {club.name}
-                        </span>
-                    )}
-                </div>
-
-                <div className="card" style={{ padding: '40px', position: 'relative', background: '#FFFFFF' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-                        <span className="pill" style={{ fontSize: '0.8rem', padding: '6px 16px', background: categoryColor, color: '#FFFFFF', fontWeight: 800 }}>
-                            {club.category}
-                        </span>
-                    </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px', gap: '16px' }}>
-                        <h1 style={{ fontSize: 'clamp(1.75rem, 3.8vw, 2.75rem)', fontWeight: 900, fontFamily: 'var(--font-display)', margin: 0, lineHeight: 1.1, color: 'var(--text-main)' }}>
-                            {club.name}
-                        </h1>
-                        <button
-                            onClick={toggleFollow}
-                            className={`btn ${isFollowed ? 'btn-red' : 'btn-outline'}`}
-                            style={{ gap: '8px', paddingInline: '22px' }}
-                        >
-                            <Heart size={18} fill={isFollowed ? 'currentColor' : 'none'} />
-                            {isFollowed ? 'Following Club' : 'Follow Club'}
-                        </button>
-                    </div>
-
-                    {/* Social links */}
-                    {(() => {
-                        const rawInstagram = normalizeSocialUrl(club.instagram, 'instagram');
-                        const rawDiscord = normalizeSocialUrl(club.discord, 'discord');
-                        const instagramUrl = rawInstagram && isSafeUrl(rawInstagram) ? rawInstagram : null;
-                        const discordUrl = rawDiscord && isSafeUrl(rawDiscord) ? rawDiscord : null;
-
-                        if (!instagramUrl && !discordUrl) return null;
-
-                        return (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', marginBottom: '36px', paddingBottom: '32px', borderBottom: '1px solid var(--border)' }}>
-                                {instagramUrl && (
-                                    <a 
-                                        href={instagramUrl} 
-                                        target="_blank" 
-                                        rel="noopener noreferrer" 
-                                        className="btn btn-outline"
-                                        style={{ padding: '10px 18px', fontSize: '0.9rem' }}
-                                    >
-                                        <ExternalLink size={16} style={{ color: 'var(--bcss-red)' }} /> Instagram
-                                    </a>
-                                )}
-                                {discordUrl && (
-                                    <a 
-                                        href={discordUrl} 
-                                        target="_blank" 
-                                        rel="noopener noreferrer" 
-                                        className="btn btn-outline"
-                                        style={{ padding: '10px 18px', fontSize: '0.9rem' }}
-                                    >
-                                        <MessageSquare size={16} style={{ color: 'var(--bcss-red)' }} /> Discord Community
-                                    </a>
-                                )}
+                <div className="card" style={{ padding: 0, overflow: 'hidden', position: 'relative', background: '#FFFFFF' }}>
+                    <div style={{ height: '4px', width: '100%', background: categoryColor }} />
+                    {/* Polished Hero Header Band */}
+                    <div style={{
+                        padding: isMobile ? '24px 20px' : '36px 40px',
+                        background: 'linear-gradient(180deg, #F8FAFC 0%, #FFFFFF 100%)',
+                        borderBottom: '1px solid var(--border)',
+                        display: 'flex',
+                        flexDirection: isMobile ? 'column' : 'row',
+                        gap: isMobile ? '20px' : '36px',
+                        alignItems: isMobile ? 'stretch' : 'center',
+                    }}>
+                        {club.imageUrl && (
+                            <div style={{
+                                borderRadius: 'var(--radius-lg)',
+                                overflow: 'hidden',
+                                width: '100%',
+                                maxWidth: isMobile ? '460px' : '360px',
+                                margin: isMobile ? '0 auto' : 0,
+                                flexShrink: 0,
+                                aspectRatio: '3 / 2',
+                                border: '1px solid var(--border-strong)',
+                                boxShadow: 'var(--shadow-md)',
+                                background: '#FFFFFF',
+                            }}>
+                                <img
+                                    src={club.imageUrl}
+                                    alt={club.name}
+                                    loading="lazy"
+                                    decoding="async"
+                                    style={{
+                                        width: '100%',
+                                        height: '100%',
+                                        objectFit: 'cover',
+                                        objectPosition: 'top center',
+                                        display: 'block',
+                                    }}
+                                />
                             </div>
-                        );
-                    })()}
+                        )}
 
-                    <div style={{ marginBottom: '44px' }}>
-                        <h3 style={{ fontSize: '1.3rem', fontWeight: 800, fontFamily: 'var(--font-display)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
-                            <Users size={20} style={{ color: 'var(--bcss-red)' }} /> About {club.name}
-                        </h3>
-                        <p style={{ fontSize: '1.08rem', lineHeight: 1.7, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
-                            {club.description}
-                        </p>
+                        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
+                            <span className="pill" style={{
+                                fontSize: '0.76rem',
+                                padding: '5px 14px',
+                                background: categoryColor,
+                                color: '#FFFFFF',
+                                fontWeight: 800,
+                                textTransform: 'uppercase',
+                                letterSpacing: '0.04em',
+                            }}>
+                                {club.category}
+                            </span>
+
+                            <h1 style={{
+                                fontSize: 'clamp(1.85rem, 3.8vw, 2.75rem)',
+                                fontWeight: 900,
+                                fontFamily: 'var(--font-display)',
+                                margin: 0,
+                                lineHeight: 1.08,
+                                letterSpacing: '-0.03em',
+                                color: 'var(--text-main)',
+                                overflowWrap: 'anywhere',
+                            }}>
+                                {club.name}
+                            </h1>
+
+                            {/* Unified Action Bar */}
+                            {(() => {
+                                const rawInstagram = normalizeSocialUrl(club.instagram, 'instagram');
+                                const rawDiscord = normalizeSocialUrl(club.discord, 'discord');
+                                const instagramUrl = rawInstagram && isSafeUrl(rawInstagram) ? rawInstagram : null;
+                                const discordUrl = rawDiscord && isSafeUrl(rawDiscord) ? rawDiscord : null;
+
+                                return (
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '4px' }}>
+                                        <button
+                                            type="button"
+                                            onClick={toggleFollow}
+                                            className={`btn ${isFollowed ? 'btn-red' : 'btn-outline'}`}
+                                            style={{
+                                                gap: '8px',
+                                                padding: '10px 20px',
+                                                fontSize: '0.9rem',
+                                                background: isFollowed ? 'var(--bcss-red)' : '#FFFFFF',
+                                            }}
+                                        >
+                                            <Heart size={17} fill={isFollowed ? 'currentColor' : 'none'} />
+                                            {isFollowed ? 'Following' : 'Follow Club'}
+                                        </button>
+                                        {instagramUrl && (
+                                            <a
+                                                href={instagramUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="btn btn-outline"
+                                                style={{ padding: '10px 18px', fontSize: '0.9rem', background: '#FFFFFF' }}
+                                            >
+                                                <ExternalLink size={16} style={{ color: 'var(--bcss-red)' }} /> Instagram
+                                            </a>
+                                        )}
+                                        {discordUrl && (
+                                            <a
+                                                href={discordUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="btn btn-outline"
+                                                style={{ padding: '10px 18px', fontSize: '0.9rem', background: '#FFFFFF' }}
+                                            >
+                                                <MessageSquare size={16} style={{ color: 'var(--bcss-red)' }} /> Discord
+                                            </a>
+                                        )}
+                                    </div>
+                                );
+                            })()}
+                        </div>
                     </div>
+
+                    {/* Card Body */}
+                    <div style={{ padding: isMobile ? '24px 20px' : '36px 40px' }}>
+                        <div style={{ marginBottom: '40px' }}>
+                            <h3 style={{ fontSize: '1.2rem', fontWeight: 800, fontFamily: 'var(--font-display)', marginBottom: '12px', display: 'flex', alignItems: 'flex-start', gap: '10px', color: 'var(--text-main)', overflowWrap: 'anywhere' }}>
+                                <Users size={19} style={{ color: 'var(--bcss-red)', flexShrink: 0, marginTop: '3px' }} /> <span>About {club.name}</span>
+                            </h3>
+                            <p style={{ fontSize: '1.05rem', lineHeight: 1.7, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '68ch' }}>
+                                {club.description}
+                            </p>
+                        </div>
 
                     <div>
                         <h3 style={{ fontSize: '1.3rem', fontWeight: 800, fontFamily: 'var(--font-display)', marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
-                            <Calendar size={20} style={{ color: 'var(--bcss-red)' }} /> Upcoming Club Events
+                            <Calendar size={20} style={{ color: 'var(--bcss-red)', flexShrink: 0 }} /> Upcoming Club Events
                         </h3>
 
                         {(() => {
@@ -321,21 +336,23 @@ export const ClubPage = () => {
                                             className="card card-hover"
                                             onClick={() => navigate(`/events/${ev.id}`)} 
                                             style={{
-                                                padding: '18px 24px', 
+                                                padding: isMobile ? '16px 18px' : '18px 24px', 
                                                 display: 'flex', 
+                                                flexWrap: 'wrap',
                                                 justifyContent: 'space-between', 
                                                 alignItems: 'center',
+                                                gap: '12px',
                                                 cursor: 'pointer', 
                                                 background: '#FFFFFF',
                                             }}
                                         >
-                                            <div>
-                                                <div style={{ fontWeight: 800, fontSize: '1.1rem', marginBottom: '4px', color: 'var(--text-main)', fontFamily: 'var(--font-display)' }}>{ev.title}</div>
+                                            <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                                                <div style={{ fontWeight: 800, fontSize: '1.1rem', marginBottom: '4px', color: 'var(--text-main)', fontFamily: 'var(--font-display)', overflowWrap: 'anywhere' }}>{ev.title}</div>
                                                 <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
                                                     {`${format(toSchoolTime(ev.date), 'EEEE, MMM do')} · ${formatEventTime(ev.date, ev.endDate, ev.tags)}`}
                                                 </div>
                                             </div>
-                                            <div style={{ color: 'var(--bcss-red)', fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                            <div style={{ color: 'var(--bcss-red)', fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}>
                                                 View Details <Sparkles size={14} />
                                             </div>
                                         </div>
@@ -347,6 +364,7 @@ export const ClubPage = () => {
                                 </div>
                             );
                         })()}
+                        </div>
                     </div>
                 </div>
             </div>

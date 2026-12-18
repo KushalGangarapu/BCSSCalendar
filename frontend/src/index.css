@@ -128,10 +128,49 @@ a:hover {
   box-sizing: border-box;
 }
 
-/* Keep the navbar fully visible on very narrow phones: drop the "BCSS" wordmark so the nav pills fit */
+/* Keep the navbar fully visible on very narrow phones: drop the "BCSS" wordmark and tighten pills so everything fits */
 @media (max-width: 380px) {
   .navbar-brand-text {
     display: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .nav-pill-link {
+    padding: 6px 7px !important;
+    font-size: 0.74rem !important;
+    gap: 3px !important;
+  }
+  .nav-pill-link svg {
+    width: 13px !important;
+    height: 13px !important;
+  }
+}
+
+@media (max-width: 300px) {
+  .nav-pill-link svg {
+    display: none !important;
+  }
+  .nav-pill-link {
+    padding: 7px 10px !important;
+  }
+}
+
+/* Prevent desktop navbar clipping right above the 768px breakpoint (e.g. 769px–960px tablets) */
+@media (min-width: 769px) and (max-width: 960px) {
+  .navbar-inner {
+    padding-left: max(16px, env(safe-area-inset-left)) !important;
+    padding-right: max(16px, env(safe-area-inset-right)) !important;
+    gap: 12px !important;
+  }
+  .navbar-subtitle,
+  .navbar-badge {
+    display: none !important;
+  }
+  .nav-pill-link {
+    padding: 8px 14px !important;
+    font-size: 0.85rem !important;
+    gap: 5px !important;
   }
 }
 
@@ -192,6 +231,7 @@ a:focus-visible,
 .btn-red:hover, .btn-primary:hover {
   background: var(--bcss-red-hover);
   border-color: var(--bcss-red-hover);
+  color: #FFFFFF;
 }
 
 .btn-blue {
@@ -202,6 +242,8 @@ a:focus-visible,
 
 .btn-blue:hover {
   background: var(--bcss-red-hover);
+  border-color: var(--bcss-red-hover);
+  color: #FFFFFF;
 }
 
 .btn-outline {
@@ -385,6 +427,7 @@ a:focus-visible,
   justify-content: center;
   gap: 10px;
   padding: 12px 22px;
+  max-width: 100%;
   border-radius: var(--radius-pill);
   background: #0F172A;
   color: #FFFFFF;
@@ -394,7 +437,7 @@ a:focus-visible,
   letter-spacing: -0.01em;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25), 0 2px 8px rgba(0, 0, 0, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.15);
-  line-height: 1;
+  line-height: 1.3;
   animation: toastSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   box-sizing: border-box;
 }
@@ -422,7 +465,9 @@ a:focus-visible,
 .toast-message {
   display: inline-flex;
   align-items: center;
-  line-height: 1;
+  line-height: 1.3;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 @keyframes toastSlideUp {
@@ -577,15 +622,41 @@ a:focus-visible,
   }
 }
 
-/* Mobile layout: elevated higher up with safe margins, no clipping */
+/* Mobile layout: docked cleanly near the bottom with safe-area padding */
 @media (max-width: 640px) {
   .pwa-banner {
     left: 12px;
     right: 12px;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     max-width: none;
     padding: 12px 14px;
     border-radius: var(--radius-lg);
+  }
+}
+
+/* Very narrow phones (e.g. 320px): wrap cleanly into 2 balanced rows */
+@media (max-width: 400px) {
+  .pwa-banner {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px;
+  }
+  .pwa-banner-logo {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .pwa-banner-content {
+    flex: 1 1 calc(100% - 56px);
+  }
+  .pwa-banner-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 2px;
+  }
+  .pwa-banner-btn-install {
+    flex: 1;
   }
 }
 
@@ -699,6 +770,7 @@ a:focus-visible,
 .rich-description {
   color: var(--text-secondary);
   line-height: 1.65;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -717,10 +789,14 @@ a:focus-visible,
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 3px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  display: inline;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   transition: color 0.15s ease, opacity 0.15s ease;
+}
+
+.rich-description a.event-inline-link svg {
+  margin-left: 3px;
 }
 
 .rich-description a.event-inline-link:hover {

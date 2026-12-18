@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Cropper, { type Area } from 'react-easy-crop';
 import { X, Crop, Loader2, ZoomIn, ZoomOut, RotateCw, RotateCcw, Image as ImageIcon } from 'lucide-react';
@@ -12,11 +12,29 @@ interface ImageCropModalProps {
     onUseOriginal: () => void;
 }
 
+const CROP_ASPECT = 3 / 2;
+
 export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUseOriginal }: ImageCropModalProps) => {
     const isMobile = useIsMobile();
     const [crop, setCrop] = useState({ x: 0, y: 0 });
     const [zoom, setZoom] = useState(1);
     const [rotation, setRotation] = useState(0);
+    const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
+    const [loadedImage, setLoadedImage] = useState<HTMLImageElement | null>(null);
+    const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+    useEffect(() => {
+        let active = true;
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+            if (active) setLoadedImage(img);
+        };
+        img.src = imageUrl;
+        return () => {
+            active = false;
+        };
+    }, [imageUrl]);
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
@@ -25,10 +43,56 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
         document.addEventListener('keydown', onKeyDown);
         return () => document.removeEventListener('keydown', onKeyDown);
     }, [uploading, onCancel]);
-    const [croppedArea, setCroppedArea] = useState<Area | null>(null);
-    const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
+
+    const normRot = ((rotation % 360) + 360) % 360;
+    const swapped = normRot === 90 || normRot === 270;
+    const effW = loadedImage ? (swapped ? loadedImage.naturalHeight : loadedImage.naturalWidth) : 0;
+    const effH = loadedImage ? (swapped ? loadedImage.naturalWidth : loadedImage.naturalHeight) : 0;
+    // Compared against the 3:2 target: narrower images (portrait, square, 4:3) fill width
+    // and pan vertically; wider images (16:9, 21:9) fill height and pan horizontally.
+    const objectFit: 'horizontal-cover' | 'vertical-cover' =
+        effW > 0 && effH > 0 && effW / effH < CROP_ASPECT ? 'horizontal-cover' : 'vertical-cover';
+
+    // Cache the rotated source canvas so dragging/zooming stays smooth on large phone photos.
+    const rotatedCanvas = useMemo(() => {
+        if (!loadedImage) return null;
+        const c = document.createElement('canvas');
+        c.width = swapped ? loadedImage.naturalHeight : loadedImage.naturalWidth;
+        c.height = swapped ? loadedImage.naturalWidth : loadedImage.naturalHeight;
+        const ctx = c.getContext('2d');
+        if (!ctx) return null;
+        ctx.translate(c.width / 2, c.height / 2);
+        ctx.rotate((normRot * Math.PI) / 180);
+        ctx.drawImage(loadedImage, -loadedImage.naturalWidth / 2, -loadedImage.naturalHeight / 2);
+        return c;
+    }, [loadedImage, normRot, swapped]);
+
+    // Draw the exact rotated + cropped pixels that getCroppedImg() will upload,
+    // guaranteeing the card preview matches the saved banner 1:1 (including rotations).
+    useEffect(() => {
+        const canvas = previewCanvasRef.current;
+        if (!canvas || !rotatedCanvas || !croppedAreaPixels) return;
+        const { x, y, width, height } = croppedAreaPixels;
+        if (width <= 0 || height <= 0) return;
+
+        const outW = 600;
+        const outH = Math.round(outW / CROP_ASPECT);
+        if (canvas.width !== outW) canvas.width = outW;
+        if (canvas.height !== outH) canvas.height = outH;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.clearRect(0, 0, outW, outH);
+        ctx.drawImage(rotatedCanvas, x, y, width, height, 0, 0, outW, outH);
+    }, [rotatedCanvas, croppedAreaPixels]);
 
     const clampZoom = (z: number) => Math.min(4, Math.max(1, Number(z.toFixed(2))));
+
+    const handleRotate = () => {
+        setRotation(r => (r + 90) % 360);
+        setCrop({ x: 0, y: 0 });
+        setZoom(1);
+    };
 
     const handleReset = () => {
         setCrop({ x: 0, y: 0 });
@@ -36,26 +100,61 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
         setRotation(0);
     };
 
-    // Percent-based CSS crop preview: background-size scales so the crop width fills
-    // the container; background-position aligns the region using the x/(100-w) formula.
-    const previewStyle = (() => {
-        if (!croppedArea || rotation !== 0) return null;
-        const { x, y, width, height } = croppedArea;
-        if (width <= 0 || height <= 0) return null;
-        const posX = width >= 100 ? 0 : (x / (100 - width)) * 100;
-        const posY = height >= 100 ? 0 : (y / (100 - height)) * 100;
-        return {
-            backgroundImage: `url(${imageUrl})`,
-            backgroundSize: `${(100 / width) * 100}% auto`,
-            backgroundPosition: `${posX}% ${posY}%`,
-            backgroundRepeat: 'no-repeat',
-        } as React.CSSProperties;
-    })();
-
     const iconBtnStyle: React.CSSProperties = {
-        width: '34px', height: '34px', padding: 0, borderRadius: '50%',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+        width: '36px',
+        height: '36px',
+        padding: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
     };
+
+    const controlsBar = (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'nowrap' }}>
+            <button type="button" onClick={() => setZoom(z => clampZoom(z - 0.1))} className="btn btn-outline" style={iconBtnStyle} title="Zoom out" aria-label="Zoom out">
+                <ZoomOut size={16} />
+            </button>
+            <input
+                type="range"
+                aria-label="Crop zoom"
+                value={zoom}
+                min={1} max={4} step={0.05}
+                onChange={(e) => setZoom(Number(e.target.value))}
+                style={{ flex: 1, minWidth: '60px', accentColor: 'var(--bcss-red)' }}
+            />
+            <button type="button" onClick={() => setZoom(z => clampZoom(z + 0.1))} className="btn btn-outline" style={iconBtnStyle} title="Zoom in" aria-label="Zoom in">
+                <ZoomIn size={16} />
+            </button>
+            <div style={{ width: '1px', height: '22px', background: 'var(--border)', flexShrink: 0 }} />
+            <button type="button" onClick={handleRotate} className="btn btn-outline" style={iconBtnStyle} title="Rotate 90°" aria-label="Rotate 90 degrees">
+                <RotateCw size={16} />
+            </button>
+            <button type="button" onClick={handleReset} className="btn btn-outline" style={iconBtnStyle} title="Reset crop" aria-label="Reset crop">
+                <RotateCcw size={16} />
+            </button>
+        </div>
+    );
+
+    const previewBlock = (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: isMobile ? '280px' : '100%', margin: isMobile ? '0 auto' : 0 }}>
+            <div style={{ fontSize: '0.72rem', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <ImageIcon size={13} /> Card preview (3:2)
+            </div>
+            <canvas
+                ref={previewCanvasRef}
+                style={{
+                    width: '100%',
+                    aspectRatio: '3 / 2',
+                    display: 'block',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-strong)',
+                    boxShadow: 'var(--shadow-sm)',
+                    background: 'var(--bg-secondary)',
+                }}
+            />
+        </div>
+    );
 
     return createPortal(
         <div
@@ -70,7 +169,7 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: '20px'
+                padding: isMobile ? '10px' : '20px',
             }}
         >
             <div
@@ -80,86 +179,87 @@ export const ImageCropModal = ({ imageUrl, uploading, onCancel, onConfirm, onUse
                 aria-label="Crop Banner Photo"
                 style={{
                     width: '100%',
-                    maxWidth: '620px',
-                    maxHeight: '92dvh',
+                    maxWidth: isMobile ? '480px' : '860px',
+                    maxHeight: '94dvh',
                     overflowY: 'auto',
-                    padding: isMobile ? '20px 16px calc(env(safe-area-inset-bottom, 0px) + 20px)' : '28px',
+                    padding: isMobile ? '16px 14px calc(env(safe-area-inset-bottom, 0px) + 16px)' : '24px 28px',
                     background: '#FFFFFF',
-                    boxShadow: '0 25px 60px rgba(0,0,0,0.5)'
+                    boxShadow: '0 25px 60px rgba(0,0,0,0.5)',
+                    // Avoid scale/slide transform on mount so react-easy-crop measures the true 3:2 box size immediately
+                    animation: 'none',
                 }}
             >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                    <h3 style={{ fontSize: '1.3rem', fontFamily: 'var(--font-display)', margin: 0, display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
-                        <Crop size={22} style={{ color: 'var(--bcss-red)' }} /> Crop Banner Photo
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isMobile ? '10px' : '16px' }}>
+                    <h3 style={{ fontSize: isMobile ? '1.1rem' : '1.25rem', fontFamily: 'var(--font-display)', margin: 0, display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
+                        <Crop size={20} style={{ color: 'var(--bcss-red)' }} /> Crop Banner Photo
                     </h3>
-                    <button type="button" aria-label="Close crop dialog" disabled={uploading} onClick={onCancel} className="btn btn-ghost" style={{ padding: '8px' }}>
+                    <button type="button" aria-label="Close crop dialog" disabled={uploading} onClick={onCancel} className="btn btn-ghost" style={{ padding: '6px' }}>
                         <X size={20} />
                     </button>
                 </div>
 
-                <div style={{ position: 'relative', width: '100%', height: 'min(340px, 40dvh)', background: '#0F172A', borderRadius: 'var(--radius-md)', overflow: 'hidden', border: '1px solid var(--border)' }}>
-                    <Cropper
-                        image={imageUrl}
-                        crop={crop}
-                        zoom={zoom}
-                        rotation={rotation}
-                        aspect={21 / 9}
-                        minZoom={1}
-                        maxZoom={4}
-                        onCropChange={setCrop}
-                        onZoomChange={setZoom}
-                        onCropComplete={(croppedArea, croppedAreaPixels) => {
-                            setCroppedArea(croppedArea);
-                            setCroppedAreaPixels(croppedAreaPixels);
-                        }}
-                    />
-                </div>
-
-                {/* Controls */}
-                <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                    <button type="button" onClick={() => setZoom(z => clampZoom(z - 0.1))} className="btn btn-outline" style={iconBtnStyle} title="Zoom out">
-                        <ZoomOut size={16} />
-                    </button>
-                    <input
-                        type="range"
-                        aria-label="Crop zoom"
-                        value={zoom}
-                        min={1} max={4} step={0.1}
-                        onChange={(e) => setZoom(Number(e.target.value))}
-                        style={{ flex: 1, minWidth: '100px', accentColor: 'var(--bcss-red)' }}
-                    />
-                    <button type="button" onClick={() => setZoom(z => clampZoom(z + 0.1))} className="btn btn-outline" style={iconBtnStyle} title="Zoom in">
-                        <ZoomIn size={16} />
-                    </button>
-                    <div style={{ width: '1px', height: '22px', background: 'var(--border)', flexShrink: 0 }} />
-                    <button type="button" onClick={() => setRotation(r => (r + 90) % 360)} className="btn btn-outline" style={iconBtnStyle} title="Rotate 90°">
-                        <RotateCw size={16} />
-                    </button>
-                    <button type="button" onClick={handleReset} className="btn btn-outline" style={iconBtnStyle} title="Reset crop">
-                        <RotateCcw size={16} />
-                    </button>
-                </div>
-
-                {/* Live card preview */}
-                <div style={{ marginTop: '16px' }}>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 800, fontFamily: 'var(--font-display)', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <ImageIcon size={13} /> Card preview
-                    </div>
-                    {previewStyle ? (
-                        <div style={{ ...previewStyle, width: '100%', aspectRatio: '21 / 9', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', backgroundColor: 'var(--bg-secondary)' }} />
-                    ) : (
-                        <div style={{ width: '100%', aspectRatio: '21 / 9', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-strong)', background: 'var(--bg-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 600, padding: '8px', textAlign: 'center' }}>
-                            Preview available after resetting rotation
+                {/* Desktop: side-by-side 3:2 cropper + live preview so the whole modal fits without scrolling even on 720p screens */}
+                <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1fr) 260px',
+                    gap: isMobile ? '12px' : '22px',
+                    alignItems: 'start',
+                }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
+                        <div style={{
+                            position: 'relative',
+                            width: '100%',
+                            maxWidth: isMobile ? 'min(100%, calc(42dvh * 1.5))' : 'min(100%, calc(56dvh * 1.5))',
+                            margin: '0 auto',
+                            aspectRatio: '3 / 2',
+                            background: '#0F172A',
+                            borderRadius: 'var(--radius-md)',
+                            overflow: 'hidden',
+                            border: '1px solid var(--border)',
+                        }}>
+                            <Cropper
+                                key={`${imageUrl}-${normRot}`}
+                                image={imageUrl}
+                                crop={crop}
+                                zoom={zoom}
+                                rotation={normRot}
+                                aspect={CROP_ASPECT}
+                                objectFit={objectFit}
+                                showGrid={true}
+                                minZoom={1}
+                                maxZoom={4}
+                                onCropChange={setCrop}
+                                onZoomChange={setZoom}
+                                onCropComplete={(_area, areaPixels) => {
+                                    setCroppedAreaPixels(areaPixels);
+                                }}
+                            />
                         </div>
-                    )}
+                        {controlsBar}
+                    </div>
+
+                    <div style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: isMobile ? '8px' : '12px',
+                        padding: isMobile ? '0' : '14px',
+                        background: isMobile ? 'transparent' : 'var(--bg-secondary)',
+                        borderRadius: 'var(--radius-md)',
+                        border: isMobile ? 'none' : '1px solid var(--border)',
+                    }}>
+                        {previewBlock}
+                        <p style={{ margin: 0, fontSize: '0.78rem', lineHeight: 1.45, color: 'var(--text-muted)' }}>
+                            Drag the poster to frame the club title inside the 3:2 box. This preview matches exactly what students see on club cards.
+                        </p>
+                    </div>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: isMobile ? '14px' : '20px', flexWrap: 'wrap' }}>
                     <button type="button" onClick={onCancel} disabled={uploading} className="btn btn-outline">Cancel</button>
                     <button type="button" onClick={onUseOriginal} disabled={uploading} className="btn btn-outline" style={{ gap: '8px' }}>
                         <ImageIcon size={15} /> Use original
                     </button>
-                    <button type="button" onClick={() => croppedAreaPixels && onConfirm(croppedAreaPixels, rotation)} disabled={uploading || !croppedAreaPixels} className="btn btn-red" style={{ gap: '8px' }}>
+                    <button type="button" onClick={() => croppedAreaPixels && onConfirm(croppedAreaPixels, normRot)} disabled={uploading || !croppedAreaPixels} className="btn btn-red" style={{ gap: '8px' }}>
                         {uploading ? <><Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} /> Processing...</> : 'Crop & Upload'}
                     </button>
                 </div>

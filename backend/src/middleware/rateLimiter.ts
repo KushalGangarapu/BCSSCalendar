@@ -37,4 +37,23 @@ export const loginRateLimiter = rateLimit({
     keyGenerator: (req) => ipKeyGenerator(req.ip || 'unknown_ip'),
 });
 
+// Generous limits sized for shared school Wi-Fi NAT IPs (e.g. Clubs Day / assemblies) while stopping spam scripts
+export const visitRateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 150,
+    message: { error: 'Too many visit requests, please try again later' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(req.ip || 'unknown_ip'),
+});
+
+export const pushRateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 200,
+    message: { error: 'Too many notification requests, please try again later' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(req.ip || 'unknown_ip'),
+});
+
 

@@ -179,8 +179,8 @@ export const ClubsDirectory = () => {
                                 style={{
                                     position: 'absolute',
                                     top: 'calc(100% + 6px)',
-                                    left: 0,
-                                    right: isMobile ? 0 : 'auto',
+                                    left: isMobile ? 0 : 'auto',
+                                    right: 0,
                                     zIndex: 1000,
                                     background: '#FFFFFF',
                                     border: '1px solid var(--border)',
@@ -339,7 +339,7 @@ export const ClubsDirectory = () => {
                                 <div style={{ 
                                     position: 'relative', 
                                     width: '100%', 
-                                    aspectRatio: '21 / 9', 
+                                    aspectRatio: '3 / 2', 
                                     overflow: 'hidden',
                                     background: 'var(--bg-secondary)',
                                     display: 'flex',
@@ -357,7 +357,7 @@ export const ClubsDirectory = () => {
                                                 width: '100%',
                                                 height: '100%',
                                                 objectFit: 'cover',
-                                                objectPosition: 'center',
+                                                objectPosition: 'top center',
                                                 display: 'block',
                                                 transition: 'transform 0.35s ease',
                                             }}
@@ -416,11 +416,11 @@ export const ClubsDirectory = () => {
                                 {/* Club Details Content */}
                                 <div style={{ padding: '20px', flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                                     <div>
-                                        <h3 style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--text-main)', fontFamily: 'var(--font-display)', marginBottom: '8px', lineHeight: 1.25 }}>
+                                        <h3 style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--text-main)', fontFamily: 'var(--font-display)', marginBottom: '8px', lineHeight: 1.25, overflowWrap: 'anywhere' }}>
                                             {club.name}
                                         </h3>
 
-                                        <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                        <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
                                             {club.description}
                                         </p>
                                     </div>

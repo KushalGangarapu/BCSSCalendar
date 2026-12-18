@@ -99,9 +99,9 @@ export const Dashboard = () => {
                 boxShadow: 'var(--shadow-sm)',
                 border: '1px solid var(--border-strong)',
             }}>
-                <div style={{ display: 'grid', gridTemplateColumns: nextLiveEvent && !isMobile ? '1.3fr 1fr' : '1fr', gap: '32px', alignItems: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: nextLiveEvent && !isMobile ? 'minmax(0, 1.3fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: '32px', alignItems: 'center' }}>
                     {/* Left Column */}
-                    <div>
+                    <div style={{ minWidth: 0 }}>
                         <h1 style={{
                             fontSize: 'clamp(1.8rem, 4vw, 3.1rem)',
                             fontWeight: 900,
@@ -126,11 +126,11 @@ export const Dashboard = () => {
                         </p>
 
                         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                            <button onClick={() => navigate('/clubs')} className="btn btn-red" style={{ padding: '14px 28px', fontWeight: 800 }}>
-                                <Users size={18} /> Explore Student Clubs
+                            <button onClick={() => navigate('/clubs')} className="btn btn-red" style={{ padding: isMobile ? '12px 18px' : '14px 28px', fontWeight: 800, textAlign: 'center', maxWidth: '100%' }}>
+                                <Users size={18} style={{ flexShrink: 0 }} /> Explore Student Clubs
                             </button>
-                            <button onClick={() => navigate('/calendar')} className="btn btn-outline" style={{ padding: '14px 28px', fontWeight: 800 }}>
-                                <Calendar size={18} /> View Master Calendar
+                            <button onClick={() => navigate('/calendar')} className="btn btn-outline" style={{ padding: isMobile ? '12px 18px' : '14px 28px', fontWeight: 800, textAlign: 'center', maxWidth: '100%' }}>
+                                <Calendar size={18} style={{ flexShrink: 0 }} /> View Master Calendar
                             </button>
                         </div>
                     </div>
@@ -155,6 +155,7 @@ export const Dashboard = () => {
                                 cursor: 'pointer',
                                 color: 'var(--text-main)',
                                 border: '1px solid var(--border-strong)',
+                                minWidth: 0,
                             }}
                         >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -169,20 +170,20 @@ export const Dashboard = () => {
                                 )}
                             </div>
 
-                            <h3 style={{ fontSize: '1.4rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: 'var(--text-main)', marginBottom: '8px', lineHeight: 1.25 }}>
+                            <h3 style={{ fontSize: '1.4rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: 'var(--text-main)', marginBottom: '8px', lineHeight: 1.25, overflowWrap: 'anywhere' }}>
                                 {nextLiveEvent.title}
                             </h3>
 
-                            <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-                                <Clock size={16} style={{ color: 'var(--bcss-red)' }} />
-                                {`${toSchoolTime(nextLiveEvent.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatEventTime(nextLiveEvent.date, nextLiveEvent.endDate, nextLiveEvent.tags)}`}
+                            <div style={{ fontSize: '0.88rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', minWidth: 0 }}>
+                                <Clock size={16} style={{ color: 'var(--bcss-red)', flexShrink: 0 }} />
+                                <span style={{ overflowWrap: 'anywhere' }}>{`${toSchoolTime(nextLiveEvent.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatEventTime(nextLiveEvent.date, nextLiveEvent.endDate, nextLiveEvent.tags)}`}</span>
                             </div>
 
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '14px', borderTop: '1px solid var(--border)' }}>
-                                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', paddingTop: '14px', borderTop: '1px solid var(--border)' }}>
+                                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 700, overflowWrap: 'anywhere', minWidth: 0 }}>
                                     {nextLiveEvent.club?.name || 'Burnaby Central'}
                                 </span>
-                                <span style={{ color: 'var(--bcss-red)', fontWeight: 800, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <span style={{ color: 'var(--bcss-red)', fontWeight: 800, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap', flexShrink: 0 }}>
                                     Event Details <ArrowRight size={15} />
                                 </span>
                             </div>
@@ -192,7 +193,7 @@ export const Dashboard = () => {
             </div>
 
             {/* Stat Cards Horizon */}
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: '20px', marginBottom: '36px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(3, minmax(0, 1fr))', gap: '20px', marginBottom: '36px' }}>
                 <div className="card card-hover" style={{ padding: '24px', display: 'flex', alignItems: 'center', gap: '18px' }}>
                     <div style={{ width: '52px', height: '52px', borderRadius: 'var(--radius-md)', background: 'var(--bcss-red-soft)', color: 'var(--bcss-red)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         <Eye size={26} />
@@ -225,10 +226,10 @@ export const Dashboard = () => {
             </div>
 
             {/* Split Main Content Area */}
-            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '32px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: '32px' }}>
                 
                 {/* Left Side: Featured Clubs */}
-                <div>
+                <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
                         <h2 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
                             <Star size={22} fill="currentColor" style={{ color: 'var(--bcss-red)' }} />
@@ -305,7 +306,7 @@ export const Dashboard = () => {
                 </div>
 
                 {/* Right Side: Upcoming Events */}
-                <div>
+                <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '8px' }}>
                         <h2 style={{ fontSize: '1.4rem', fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-main)' }}>
                             <Calendar size={22} style={{ color: 'var(--bcss-red)' }} />
@@ -391,14 +392,14 @@ export const Dashboard = () => {
                                                 color: 'var(--text-main)'
                                             }}>
                                                 {isLive && <span className="glowing-dot" />}
-                                                <span style={{ wordBreak: 'break-word' }}>{event.title}</span>
+                                                <span style={{ overflowWrap: 'anywhere' }}>{event.title}</span>
                                                 {isLive && (
                                                     <span style={{ fontSize: '0.62rem', color: '#FFF', background: 'var(--bcss-red)', padding: '2px 8px', borderRadius: '4px', fontWeight: 900 }}>
                                                         LIVE
                                                     </span>
                                                 )}
                                             </div>
-                                            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '4px', overflowWrap: 'anywhere' }}>
                                                 {formatEventTime(event.date, event.endDate, event.tags)} · <span style={{ color: 'var(--text-main)', fontWeight: 700 }}>{event.club?.name || 'Burnaby Central'}</span>
                                             </div>
                                         </div>

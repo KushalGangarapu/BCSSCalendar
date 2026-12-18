@@ -4,7 +4,7 @@ import { getEvents, createEvent, deleteEvent, getEventById, updateEvent, getEven
 import { getClubs, createClub, updateClub, deleteClub, getCategories, deleteCategory, updateCategoryColor, getMetrics, incrementVisits, getClubById, getDashboardData, getBootstrapData, toggleClubFeatured } from '../controllers/contentController';
 import { getVapidPublicKey, subscribePush, updatePushPreferences, unsubscribePush, sendTestPush } from '../controllers/pushController';
 import { requireAuth } from '../middleware/authMiddleware';
-import { trackDevice, loginRateLimiter } from '../middleware/rateLimiter';
+import { trackDevice, loginRateLimiter, visitRateLimiter, pushRateLimiter } from '../middleware/rateLimiter';
 
 const router = express.Router();
 
@@ -26,13 +26,13 @@ router.get('/events', getEvents);
 router.get('/events/:id', getEventById);
 router.get('/events/:id/ics', getEventIcs);
 router.get('/metrics', getMetrics);
-router.post('/metrics/visit', incrementVisits);
+router.post('/metrics/visit', visitRateLimiter, incrementVisits);
 
 // Optional Web Push reminder routes
 router.get('/push/vapid-public-key', getVapidPublicKey);
-router.post('/push/subscribe', subscribePush);
-router.put('/push/preferences', updatePushPreferences);
-router.post('/push/unsubscribe', unsubscribePush);
+router.post('/push/subscribe', pushRateLimiter, subscribePush);
+router.put('/push/preferences', pushRateLimiter, updatePushPreferences);
+router.post('/push/unsubscribe', pushRateLimiter, unsubscribePush);
 
 // Protected Admin routes
 router.post('/push/test', requireAuth, sendTestPush);

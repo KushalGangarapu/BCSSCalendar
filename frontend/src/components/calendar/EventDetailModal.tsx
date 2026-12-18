@@ -159,11 +159,12 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
                     </div>
 
                     <h2 style={{
-                        fontSize: '2rem', 
+                        fontSize: 'clamp(1.4rem, 5vw, 2rem)', 
                         fontFamily: 'var(--font-display)',
                         fontWeight: 900, 
                         lineHeight: 1.2, 
                         margin: '8px 0 16px', 
+                        paddingRight: '8px',
                         wordWrap: 'break-word', 
                         overflowWrap: 'break-word',
                         color: 'var(--text-main)',
@@ -172,7 +173,7 @@ export const EventDetailModal = ({ event, onClose, categories = [], categoryColo
                     </h2>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.95rem', fontWeight: 600 }}>
-                        <Clock size={16} style={{ color: categoryColor || 'var(--bcss-red)' }} />
+                        <Clock size={16} style={{ color: categoryColor || 'var(--bcss-red)', flexShrink: 0 }} />
                         {isAllDayEvent(event.date, event.endDate) ? (
                             endDt && !isSameDay(startDt, endDt)
                                 ? `${format(startDt, 'EEEE, MMMM do, yyyy')} – ${format(endDt, 'EEEE, MMMM do, yyyy')} · ${allDayLabel}`

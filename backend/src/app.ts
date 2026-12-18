@@ -6,10 +6,19 @@ import apiRoutes from './routes/api';
 
 export const createApp = () => {
     const app = express();
+    app.disable('x-powered-by');
     app.set('trust proxy', 1);
 
     const rawFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
     const allowedOrigins = rawFrontendUrl.split(',').map((url) => url.trim().replace(/\/$/, ''));
+
+    // Standard non-breaking security headers (kept cross-origin safe for Vercel/SSE/ICS)
+    app.use((_req, res, next) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        res.setHeader('X-Frame-Options', 'DENY');
+        next();
+    });
 
     app.use(compression({
         filter: (req, res) => {
@@ -19,7 +28,7 @@ export const createApp = () => {
             return compression.filter(req, res);
         }
     }));
-    app.use(express.json());
+    app.use(express.json({ limit: '100kb' }));
     app.use(cookieParser());
     app.use(cors({
         origin: (origin, callback) => {

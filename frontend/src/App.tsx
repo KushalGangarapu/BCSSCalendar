@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
 import { ToastProvider } from './components/Toast';
 import { DataProvider } from './context/DataContext';
@@ -25,12 +25,28 @@ const PageLoader = () => (
   </div>
 );
 
+const NotFound = () => (
+  <div className="card" style={{ padding: '60px 24px', textAlign: 'center', maxWidth: '540px', margin: '40px auto', background: '#FFFFFF' }}>
+    <h2 style={{ fontSize: '1.8rem', color: 'var(--text-main)', marginBottom: '12px' }}>Page Not Found</h2>
+    <p style={{ color: 'var(--text-muted)', marginBottom: '24px' }}>That page doesn't exist on the Burnaby Central calendar portal.</p>
+    <Link to="/" className="btn btn-red">Back to Dashboard</Link>
+  </div>
+);
+
 const FollowLinkHandler = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { clubs, loading, hasSynced } = useAppData();
   const { toast } = useToast();
   const processedRef = useRef<string | null>(null);
+  const [syncWaitExpired, setSyncWaitExpired] = useState(false);
+
+  useEffect(() => {
+    const incoming = parseFollowParam(location.search);
+    if (!incoming || hasSynced || syncWaitExpired) return;
+    const timer = setTimeout(() => setSyncWaitExpired(true), 4000);
+    return () => clearTimeout(timer);
+  }, [location.search, hasSynced, syncWaitExpired]);
 
   useEffect(() => {
     const incoming = parseFollowParam(location.search);
@@ -42,7 +58,7 @@ const FollowLinkHandler = () => {
 
     const knownClubIds = new Set(clubs.map(c => c.id));
     const hasUnknownId = incoming.some(id => !knownClubIds.has(id));
-    if (hasUnknownId && !hasSynced && loading) return;
+    if (hasUnknownId && !hasSynced && !syncWaitExpired) return;
 
     const sig = `${location.pathname}${location.search}`;
     if (processedRef.current === sig) return;
@@ -70,7 +86,7 @@ const FollowLinkHandler = () => {
     params.delete('follow');
     const remaining = params.toString();
     navigate(`${location.pathname}${remaining ? `?${remaining}` : ''}`, { replace: true });
-  }, [location.pathname, location.search, clubs, loading, hasSynced, navigate, toast]);
+  }, [location.pathname, location.search, clubs, loading, hasSynced, syncWaitExpired, navigate, toast]);
 
   return null;
 };
@@ -97,6 +113,7 @@ function App() {
                   <Route path="/events/:id" element={<EventPage />} />
                   <Route path="/admin" element={<AdminPortal />} />
                   <Route path="/admin/dashboard" element={<AdminDashboard />} />
+                  <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>
             </main>

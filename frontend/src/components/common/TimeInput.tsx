@@ -101,7 +101,7 @@ export const TimeInput = ({
     };
 
     return (
-        <div style={{ width: '100%' }}>
+        <div style={{ width: '100%', minWidth: 0 }}>
             <div
                 className="input time-input-group"
                 style={{
@@ -110,6 +110,7 @@ export const TimeInput = ({
                     gap: '8px',
                     padding: '0 10px 0 14px',
                     minHeight: '46px',
+                    minWidth: 0,
                     background: disabled ? 'var(--bg-secondary)' : '#FFFFFF',
                     borderColor: parseError ? 'var(--bcss-red)' : undefined,
                 }}
@@ -119,6 +120,7 @@ export const TimeInput = ({
                 <input
                     ref={inputRef}
                     type="text"
+                    size={1}
                     inputMode="text"
                     aria-label={ariaLabel}
                     aria-invalid={parseError}

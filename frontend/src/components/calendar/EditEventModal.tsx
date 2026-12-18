@@ -260,7 +260,7 @@ export const EditEventModal = ({
                     <X size={20} />
                 </button>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px', paddingRight: '36px' }}>
                     <div style={{
                         width: '40px', height: '40px', borderRadius: '50%',
                         background: 'var(--bcss-red-soft)', color: 'var(--bcss-red)',
@@ -322,8 +322,8 @@ export const EditEventModal = ({
                                 <option value="holiday">No School (holiday)</option>
                             </select>
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '12px' }}>
-                            <div>
+                        <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
+                            <div style={{ minWidth: 0 }}>
                                 <label className="label">Start Date *</label>
                                 <input
                                     type="date"
@@ -333,7 +333,7 @@ export const EditEventModal = ({
                                     required
                                 />
                             </div>
-                            <div>
+                            <div style={{ minWidth: 0 }}>
                                 <label className="label">{scheduleMode === 'timed' ? 'Start Time *' : 'Hours'}</label>
                                 {scheduleMode === 'timed' ? (
                                     <TimeInput
@@ -351,11 +351,11 @@ export const EditEventModal = ({
                             </div>
                         </div>
                         {scheduleMode === 'timed' && (
-                            <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
+                            <div style={{ minWidth: 0 }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px', gap: '8px' }}>
                                     <label className="label" style={{ marginBottom: 0 }}>End Time (Optional)</label>
                                     {isValidHHmm(timeStr) && (
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
                                             {DURATION_OPTIONS.map(opt => {
                                                 const target = addMinutesToTime(timeStr, opt.minutes);
                                                 if (!target) return null;

@@ -30,14 +30,14 @@ export const SkeletonClubCard = () => (
 );
 
 export const SkeletonClubDetail = () => (
-    <div className="card" style={{ padding: '40px' }}>
+    <div className="card" style={{ padding: 'clamp(20px, 5vw, 40px)' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
             <SkeletonLine width="90px" height="26px" borderRadius="var(--radius-pill)" />
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', alignItems: 'center' }}>
                 <SkeletonLine width="45%" height="36px" />
                 <SkeletonLine width="130px" height="40px" borderRadius="var(--radius-pill)" />
             </div>
-            <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '8px' }}>
                 <SkeletonLine width="120px" height="38px" borderRadius="var(--radius-md)" />
                 <SkeletonLine width="120px" height="38px" borderRadius="var(--radius-md)" />
             </div>

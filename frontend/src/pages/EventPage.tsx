@@ -191,11 +191,11 @@ export const EventPage = () => {
             </Helmet>
 
             <div style={{ maxWidth: '920px', margin: '0 auto', width: '100%' }}>
-                <button onClick={() => navigate('/calendar')} className="btn btn-ghost" style={{ marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: 0 }}>
+                <button onClick={() => navigate('/calendar')} className="btn btn-ghost" style={{ marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', marginLeft: '-8px' }}>
                     <ArrowLeft size={18} /> Back to Calendar
                 </button>
 
-                <div className="card" style={{ padding: '44px', position: 'relative', background: '#FFFFFF' }}>
+                <div className="card" style={{ padding: isMobile ? '24px 18px' : '44px', position: 'relative', background: '#FFFFFF' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '18px' }}>
                         {event.tags && event.tags.length > 0 ? (
                             event.tags.map((tag: string) => {
@@ -209,6 +209,9 @@ export const EventPage = () => {
                                         fontWeight: 800,
                                         border: 'none',
                                         textTransform: 'uppercase',
+                                        overflowWrap: 'anywhere',
+                                        whiteSpace: 'normal',
+                                        maxWidth: '100%',
                                     }}>
                                         {tag}
                                     </span>
@@ -236,7 +239,7 @@ export const EventPage = () => {
                         marginBottom: '28px', 
                         lineHeight: 1.15, 
                         wordWrap: 'break-word', 
-                        overflowWrap: 'break-word',
+                        overflowWrap: 'anywhere',
                         color: 'var(--text-main)' 
                     }}>
                         {event.title}
@@ -245,19 +248,19 @@ export const EventPage = () => {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', marginBottom: '36px', paddingBottom: '32px', borderBottom: '1px solid var(--border)', alignItems: 'center', justifyContent: 'space-between' }}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '24px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-secondary)' }}>
-                                <Calendar size={20} style={{ color: 'var(--bcss-blue)' }} />
+                                <Calendar size={20} style={{ color: 'var(--bcss-blue)', flexShrink: 0 }} />
                                 <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>{format(toSchoolTime(event.date), 'EEEE, MMMM do, yyyy')}</span>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-secondary)' }}>
-                                <Clock size={20} style={{ color: 'var(--bcss-blue)' }} />
+                                <Clock size={20} style={{ color: 'var(--bcss-blue)', flexShrink: 0 }} />
                                 <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
                                     {formatEventTime(event.date, event.endDate, event.tags)}
                                 </span>
                             </div>
                             {event.club && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-secondary)' }}>
-                                    <Tag size={20} style={{ color: 'var(--bcss-red)' }} />
-                                    <span style={{ fontWeight: 600 }}>Hosted by: <button onClick={() => navigate(`/clubs/${event.club?.id}`)} style={{ background: 'none', border: 'none', color: 'var(--bcss-red)', cursor: 'pointer', padding: 0, fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)' }}>{event.club.name}</button></span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--text-secondary)', minWidth: 0, maxWidth: '100%' }}>
+                                    <Tag size={20} style={{ color: 'var(--bcss-red)', flexShrink: 0 }} />
+                                    <span style={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>Hosted by: <button onClick={() => navigate(`/clubs/${event.club?.id}`)} style={{ background: 'none', border: 'none', color: 'var(--bcss-red)', cursor: 'pointer', padding: 0, fontWeight: 800, fontSize: '1.05rem', fontFamily: 'var(--font-display)', textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%' }}>{event.club.name}</button></span>
                                 </div>
                             )}
                         </div>

@@ -278,7 +278,7 @@ export const DescriptionEditor: React.FC<DescriptionEditorProps> = ({
                         </button>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1.5fr', gap: '10px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) minmax(0, 1.5fr)', gap: '10px' }}>
                         <div>
                             <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '4px' }}>
                                 Link Text (optional)

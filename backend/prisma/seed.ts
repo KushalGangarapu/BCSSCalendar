@@ -4,6 +4,10 @@ import bcrypt from 'bcryptjs';
 const prisma = new PrismaClient({});
 
 async function main() {
+    if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PROD_SEED !== 'true') {
+        throw new Error('Refusing to run dev seed script in production (it resets the admin password). Set ALLOW_PROD_SEED=true to override.');
+    }
+
     console.log('Seeding local database...');
 
     // 1. Create default admin user
